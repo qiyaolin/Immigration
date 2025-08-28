@@ -1,0 +1,29 @@
+{
+  "success": true,
+  "data": {
+    "cases": [
+      {
+        "id": "test-case-001",
+        "case_number": "WP2025001",
+        "case_type": "work_permit",
+        "status": "document_preparation",
+        "priority": "normal",
+        "customer": {
+          "id": "test-customer-001",
+          "name": "Test Customer",
+          "email": "customer@test.com"
+        },
+        "consultant": {
+          "id": "test-consultant-001", 
+          "name": "Test Consultant",
+          "email": "consultant@example.com"
+        },
+        "created_at": "2025-08-27T09:00:00.000Z",
+        "updated_at": "2025-08-27T10:00:00.000Z"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "limit": 20
+  }
+}

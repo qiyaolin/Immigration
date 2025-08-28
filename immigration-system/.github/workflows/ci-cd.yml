@@ -1,0 +1,628 @@
+name: CI/CD Pipeline - 移民服务系统
+
+# 触发条件
+on:
+  push:
+    branches: [ main, develop, 'feature/*', 'hotfix/*' ]
+  pull_request:
+    branches: [ main, develop ]
+  release:
+    types: [ published ]
+
+# 环境变量
+env:
+  NODE_VERSION: '18'
+  POSTGRES_VERSION: '15'
+  REDIS_VERSION: '7'
+
+# 权限设置
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+  security-events: write
+
+jobs:
+  # ========================================
+  # 代码质量检查和安全扫描
+  # ========================================
+  code-quality:
+    name: 代码质量检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 完整历史记录用于SonarCloud
+
+      - name: 设置Node.js环境
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: 安装后端依赖
+        working-directory: ./backend
+        run: npm ci
+
+      - name: 安装前端依赖
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: ESLint检查 - 后端
+        working-directory: ./backend
+        run: |
+          npm run lint || echo "ESLint检查发现问题"
+          npm run lint -- --format json --output-file ../lint-results-backend.json || true
+
+      - name: ESLint检查 - 前端
+        working-directory: ./frontend
+        run: |
+          npm run lint || echo "ESLint检查发现问题"
+          npm run lint -- --format json --output-file ../lint-results-frontend.json || true
+
+      - name: TypeScript类型检查 - 后端
+        working-directory: ./backend
+        run: npm run type-check
+
+      - name: TypeScript类型检查 - 前端
+        working-directory: ./frontend
+        run: npm run type-check
+
+      - name: 安全扫描 - npm audit
+        run: |
+          cd backend && npm audit --audit-level moderate || echo "发现安全漏洞"
+          cd ../frontend && npm audit --audit-level moderate || echo "发现安全漏洞"
+
+      - name: 代码格式检查
+        run: |
+          cd backend && npm run prettier:check || echo "代码格式需要修复"
+          cd ../frontend && npm run prettier:check || echo "代码格式需要修复"
+
+      - name: 上传代码质量报告
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: code-quality-reports
+          path: |
+            lint-results-*.json
+            coverage/
+
+  # ========================================
+  # 后端测试
+  # ========================================
+  backend-tests:
+    name: 后端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: immigration_test
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置Node.js环境
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - name: 安装后端依赖
+        working-directory: ./backend
+        run: npm ci
+
+      - name: 等待数据库就绪
+        run: |
+          until pg_isready -h localhost -p 5432; do
+            echo "等待PostgreSQL启动..."
+            sleep 2
+          done
+
+      - name: 运行数据库迁移
+        working-directory: ./backend
+        env:
+          NODE_ENV: test
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: immigration_test
+          DB_USER: test_user
+          DB_PASSWORD: test_password
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+        run: npm run migrate:test
+
+      - name: 运行单元测试
+        working-directory: ./backend
+        env:
+          NODE_ENV: test
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: immigration_test
+          DB_USER: test_user
+          DB_PASSWORD: test_password
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          JWT_SECRET: test-secret
+          ENCRYPTION_KEY: test-key-32-characters-long
+        run: npm run test:unit -- --coverage --coverageReporters=lcov --coverageReporters=text
+
+      - name: 运行集成测试
+        working-directory: ./backend
+        env:
+          NODE_ENV: test
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: immigration_test
+          DB_USER: test_user
+          DB_PASSWORD: test_password
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          JWT_SECRET: test-secret
+          ENCRYPTION_KEY: test-key-32-characters-long
+        run: npm run test:integration
+
+      - name: 运行API测试
+        working-directory: ./backend
+        env:
+          NODE_ENV: test
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: immigration_test
+          DB_USER: test_user
+          DB_PASSWORD: test_password
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          JWT_SECRET: test-secret
+          ENCRYPTION_KEY: test-key-32-characters-long
+        run: npm run test:api
+
+      - name: 生成测试报告
+        working-directory: ./backend
+        run: npm run test:report
+
+      - name: 上传测试覆盖率
+        uses: codecov/codecov-action@v3
+        with:
+          files: ./backend/coverage/lcov.info
+          flags: backend
+          name: backend-coverage
+
+      - name: 上传测试结果
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-test-results
+          path: |
+            backend/coverage/
+            backend/test-results/
+
+  # ========================================
+  # 前端测试
+  # ========================================
+  frontend-tests:
+    name: 前端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置Node.js环境
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装前端依赖
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: 运行单元测试
+        working-directory: ./frontend
+        env:
+          NODE_ENV: test
+        run: npm run test:unit -- --coverage --run
+
+      - name: 运行组件测试
+        working-directory: ./frontend
+        env:
+          NODE_ENV: test
+        run: npm run test:component
+
+      - name: 构建前端
+        working-directory: ./frontend
+        env:
+          NODE_ENV: production
+          VITE_API_URL: ${{ secrets.API_URL || 'http://localhost:3001' }}
+        run: npm run build
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/dist/
+
+      - name: 上传测试覆盖率
+        uses: codecov/codecov-action@v3
+        with:
+          files: ./frontend/coverage/lcov.info
+          flags: frontend
+          name: frontend-coverage
+
+  # ========================================
+  # E2E测试
+  # ========================================
+  e2e-tests:
+    name: 端到端测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: [backend-tests, frontend-tests]
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: immigration_e2e
+          POSTGRES_USER: e2e_user
+          POSTGRES_PASSWORD: e2e_password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+      redis:
+        image: redis:7
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 6379:6379
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置Node.js环境
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 安装依赖
+        run: |
+          cd backend && npm ci
+          cd ../frontend && npm ci
+
+      - name: 启动后端服务
+        working-directory: ./backend
+        env:
+          NODE_ENV: test
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: immigration_e2e
+          DB_USER: e2e_user
+          DB_PASSWORD: e2e_password
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+          JWT_SECRET: e2e-test-secret
+          ENCRYPTION_KEY: e2e-test-key-32-characters-long
+        run: |
+          npm run migrate:test
+          npm run start:test &
+          sleep 10
+
+      - name: 下载前端构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/dist/
+
+      - name: 启动前端服务
+        working-directory: ./frontend
+        run: |
+          npm run serve &
+          sleep 5
+
+      - name: 运行Cypress E2E测试
+        working-directory: ./frontend
+        env:
+          CYPRESS_BASE_URL: http://localhost:3000
+          CYPRESS_API_URL: http://localhost:3001
+        run: npm run test:e2e:ci
+
+      - name: 上传E2E测试结果
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-test-results
+          path: |
+            frontend/cypress/screenshots/
+            frontend/cypress/videos/
+            frontend/cypress/reports/
+
+  # ========================================
+  # 安全扫描
+  # ========================================
+  security-scan:
+    name: 安全扫描
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 运行Trivy漏洞扫描
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+
+      - name: 上传Trivy扫描结果到GitHub安全
+        uses: github/codeql-action/upload-sarif@v2
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: CodeQL分析
+        uses: github/codeql-action/init@v2
+        with:
+          languages: javascript, typescript
+
+      - name: 执行CodeQL分析
+        uses: github/codeql-action/analyze@v2
+
+  # ========================================
+  # 构建Docker镜像
+  # ========================================
+  build-images:
+    name: 构建Docker镜像
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [code-quality, backend-tests, frontend-tests]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/tags/v')
+
+    outputs:
+      backend-image: ${{ steps.meta-backend.outputs.tags }}
+      frontend-image: ${{ steps.meta-frontend.outputs.tags }}
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 设置Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录到容器注册表
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 提取后端元数据
+        id: meta-backend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/backend
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      - name: 构建和推送后端镜像
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-backend.outputs.tags }}
+          labels: ${{ steps.meta-backend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: 提取前端元数据
+        id: meta-frontend
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}/frontend
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      - name: 下载前端构建产物
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/dist/
+
+      - name: 构建和推送前端镜像
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-frontend.outputs.tags }}
+          labels: ${{ steps.meta-frontend.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ========================================
+  # 部署到测试环境
+  # ========================================
+  deploy-staging:
+    name: 部署到测试环境
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: [build-images, e2e-tests, security-scan]
+    if: github.ref == 'refs/heads/develop'
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'v1.28.0'
+
+      - name: 配置Kubernetes集群访问
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_STAGING }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+
+      - name: 部署到测试环境
+        env:
+          BACKEND_IMAGE: ${{ needs.build-images.outputs.backend-image }}
+          FRONTEND_IMAGE: ${{ needs.build-images.outputs.frontend-image }}
+        run: |
+          cd deployment/k8s/staging
+          envsubst < backend-deployment.yaml | kubectl apply -f -
+          envsubst < frontend-deployment.yaml | kubectl apply -f -
+          kubectl rollout status deployment/backend-staging
+          kubectl rollout status deployment/frontend-staging
+
+      - name: 验证部署
+        run: |
+          kubectl get pods -l app=immigration-system
+          kubectl get services
+
+      - name: 运行烟雾测试
+        run: |
+          sleep 30
+          curl -f http://staging.immigration-system.local/health || exit 1
+
+  # ========================================
+  # 部署到生产环境
+  # ========================================
+  deploy-production:
+    name: 部署到生产环境
+    runs-on: ubuntu-latest
+    environment: production
+    needs: [build-images, deploy-staging]
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'v1.28.0'
+
+      - name: 配置Kubernetes集群访问
+        env:
+          KUBE_CONFIG: ${{ secrets.KUBE_CONFIG_PRODUCTION }}
+        run: |
+          mkdir -p ~/.kube
+          echo "$KUBE_CONFIG" | base64 -d > ~/.kube/config
+
+      - name: 数据库备份
+        env:
+          DB_BACKUP_SCRIPT: ${{ secrets.DB_BACKUP_SCRIPT }}
+        run: |
+          echo "$DB_BACKUP_SCRIPT" | base64 -d > backup.sh
+          chmod +x backup.sh
+          ./backup.sh
+
+      - name: 部署到生产环境
+        env:
+          BACKEND_IMAGE: ${{ needs.build-images.outputs.backend-image }}
+          FRONTEND_IMAGE: ${{ needs.build-images.outputs.frontend-image }}
+        run: |
+          cd deployment/k8s/production
+          envsubst < backend-deployment.yaml | kubectl apply -f -
+          envsubst < frontend-deployment.yaml | kubectl apply -f -
+          
+          # 等待滚动更新完成
+          kubectl rollout status deployment/backend-production --timeout=600s
+          kubectl rollout status deployment/frontend-production --timeout=600s
+
+      - name: 验证生产部署
+        run: |
+          kubectl get pods -l app=immigration-system
+          curl -f https://api.immigration-system.com/health || exit 1
+
+      - name: 发送部署通知
+        if: always()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: ${{ job.status }}
+          text: "生产环境部署 ${{ job.status }}: ${{ github.ref }}"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+  # ========================================
+  # 清理和通知
+  # ========================================
+  cleanup:
+    name: 清理和通知
+    runs-on: ubuntu-latest
+    needs: [code-quality, backend-tests, frontend-tests, e2e-tests, security-scan]
+    if: always()
+
+    steps:
+      - name: 生成测试总结
+        run: |
+          echo "## 🔍 CI/CD 流水线执行总结" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- 代码质量检查: ${{ needs.code-quality.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- 后端测试: ${{ needs.backend-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- 前端测试: ${{ needs.frontend-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- E2E测试: ${{ needs.e2e-tests.result }}" >> $GITHUB_STEP_SUMMARY
+          echo "- 安全扫描: ${{ needs.security-scan.result }}" >> $GITHUB_STEP_SUMMARY
+
+      - name: 发送状态通知
+        if: failure()
+        uses: 8398a7/action-slack@v3
+        with:
+          status: failure
+          text: "CI/CD流水线失败 - ${{ github.ref }}"
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

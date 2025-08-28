@@ -1,0 +1,35 @@
+{
+  "name": "immigration-database",
+  "version": "1.0.0",
+  "description": "移民服务系统数据库管理工具",
+  "main": "migrate.js",
+  "scripts": {
+    "migrate": "node migrate.js migrate",
+    "status": "node migrate.js status",
+    "verify": "node migrate.js verify",
+    "dev:migrate": "cross-env NODE_ENV=development npm run migrate",
+    "dev:status": "cross-env NODE_ENV=development npm run status",
+    "test:migrate": "cross-env NODE_ENV=test npm run migrate",
+    "prod:migrate": "cross-env NODE_ENV=production npm run migrate",
+    "docker:cleanup": "node ../scripts/docker-cleanup.js cleanup all",
+    "docker:reset": "node ../scripts/docker-cleanup.js reset all",
+    "docker:status": "node ../scripts/docker-cleanup.js status",
+    "port:cleanup": "node ../scripts/port-manager.js cleanup",
+    "port:check": "node ../scripts/port-manager.js check",
+    "env:validate": "node ../scripts/env-validation.js"
+  },
+  "dependencies": {
+    "pg": "^8.11.3"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3"
+  },
+  "keywords": [
+    "database",
+    "migration",
+    "postgresql",
+    "immigration-system"
+  ],
+  "author": "Immigration System Team",
+  "license": "MIT"
+}

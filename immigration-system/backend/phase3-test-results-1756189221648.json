@@ -1,0 +1,563 @@
+{
+  "framework": {
+    "version": "3.0.0",
+    "configVersion": "phase3",
+    "executionTime": 8249,
+    "environment": "docker"
+  },
+  "results": {
+    "totalTests": 8,
+    "passedTests": 6,
+    "failedTests": 2,
+    "skippedTests": 0,
+    "overallScore": 67,
+    "passRate": 75
+  },
+  "components": {
+    "dependencyManagement": {
+      "enabled": true,
+      "passed": false,
+      "score": 0,
+      "executionTime": 69,
+      "tests": [
+        {
+          "name": "Create Test Session",
+          "passed": true,
+          "score": 100,
+          "message": "Test session created successfully",
+          "duration": 0
+        },
+        {
+          "name": "Dependency Management Error",
+          "passed": false,
+          "score": 0,
+          "message": "Error: insert or update on table \"cases\" violates foreign key constraint \"FK_7a1c3dfb1bba433e1766d51d3ee\"",
+          "duration": 69
+        }
+      ],
+      "errors": [
+        "insert or update on table \"cases\" violates foreign key constraint \"FK_7a1c3dfb1bba433e1766d51d3ee\""
+      ],
+      "warnings": []
+    },
+    "dataValidation": {
+      "enabled": true,
+      "passed": true,
+      "score": 100,
+      "executionTime": 1,
+      "tests": [
+        {
+          "name": "Hardcoded Data Detection",
+          "passed": true,
+          "score": 100,
+          "message": "No hardcoded data detected",
+          "duration": 1
+        },
+        {
+          "name": "Full Validation Suite",
+          "passed": true,
+          "score": 100,
+          "message": "Validation passed with score 100/100",
+          "duration": 0
+        },
+        {
+          "name": "Performance Validation",
+          "passed": true,
+          "score": 100,
+          "message": "Generated 10 datasets in 0ms",
+          "duration": 0
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    },
+    "qualityGates": {
+      "enabled": true,
+      "passed": false,
+      "score": 100,
+      "executionTime": 6033,
+      "tests": [
+        {
+          "name": "Gate Registration",
+          "passed": true,
+          "score": 100,
+          "message": "8 quality gates registered",
+          "duration": 0
+        },
+        {
+          "name": "Pipeline Creation",
+          "passed": true,
+          "score": 100,
+          "message": "Pipeline created with 2 gates",
+          "duration": 0
+        },
+        {
+          "name": "Pipeline Execution",
+          "passed": false,
+          "score": 100,
+          "message": "Pipeline failed with score 100/100",
+          "duration": 6033
+        }
+      ],
+      "errors": [],
+      "warnings": []
+    }
+  },
+  "recommendations": [
+    "Overall test score is below 80% - review failed components",
+    "Pass rate is below 90% - investigate failing tests",
+    "Dependency management tests failed - check database connection and test data setup",
+    "Quality gates tests failed - check gate configurations and thresholds",
+    "1 critical issues found - immediate attention required",
+    "1 errors detected - review error logs for details"
+  ],
+  "evidence": [
+    {
+      "type": "configuration",
+      "component": "TestFrameworkRunner",
+      "title": "Framework Initialized",
+      "content": {
+        "config": {
+          "enableQualityGates": true,
+          "enableDataValidation": true,
+          "enableDependencyManagement": true,
+          "strictMode": true,
+          "performanceMode": "development",
+          "reportingLevel": "detailed",
+          "dockerEnvironment": true,
+          "maxConcurrentTests": 3,
+          "timeoutMinutes": 5
+        },
+        "timestamp": "2025-08-26T06:20:13.395Z"
+      },
+      "timestamp": "2025-08-26T06:20:13.395Z",
+      "severity": "low"
+    },
+    {
+      "type": "configuration",
+      "component": "TestFrameworkRunner",
+      "title": "Framework Initialized",
+      "content": {
+        "config": {
+          "enableQualityGates": true,
+          "enableDataValidation": true,
+          "enableDependencyManagement": true,
+          "strictMode": false,
+          "performanceMode": "development",
+          "reportingLevel": "detailed",
+          "dockerEnvironment": true,
+          "maxConcurrentTests": 5,
+          "timeoutMinutes": 10
+        },
+        "timestamp": "2025-08-26T06:20:13.396Z"
+      },
+      "timestamp": "2025-08-26T06:20:13.396Z",
+      "severity": "low"
+    },
+    {
+      "type": "configuration",
+      "component": "TestSuite",
+      "title": "Test Suite Started",
+      "content": {
+        "sessionId": "phase3-1756189213396",
+        "config": {
+          "enableQualityGates": true,
+          "enableDataValidation": true,
+          "enableDependencyManagement": true,
+          "strictMode": false,
+          "performanceMode": "development",
+          "reportingLevel": "detailed",
+          "dockerEnvironment": true,
+          "maxConcurrentTests": 5,
+          "timeoutMinutes": 10
+        }
+      },
+      "timestamp": "2025-08-26T06:20:13.397Z",
+      "severity": "low"
+    },
+    {
+      "type": "configuration",
+      "component": "Database",
+      "title": "Database Initialized",
+      "content": {
+        "isConnected": true,
+        "dependencyManagerEnabled": true
+      },
+      "timestamp": "2025-08-26T06:20:13.470Z",
+      "severity": "low"
+    },
+    {
+      "type": "error",
+      "component": "DependencyManagement",
+      "title": "Component Test Failed",
+      "content": {
+        "error": "insert or update on table \"cases\" violates foreign key constraint \"FK_7a1c3dfb1bba433e1766d51d3ee\"",
+        "stack": "QueryFailedError: insert or update on table \"cases\" violates foreign key constraint \"FK_7a1c3dfb1bba433e1766d51d3ee\"\n    at PostgresQueryRunner.query (D:\\Immigration_sys\\immigration-system\\backend\\node_modules\\typeorm\\src\\driver\\postgres\\PostgresQueryRunner.ts:299:19)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at async InsertQueryBuilder.execute (D:\\Immigration_sys\\immigration-system\\backend\\node_modules\\src\\query-builder\\InsertQueryBuilder.ts:163:33)\n    at async SubjectExecutor.executeInsertOperations (D:\\Immigration_sys\\immigration-system\\backend\\node_modules\\src\\persistence\\SubjectExecutor.ts:434:42)\n    at async SubjectExecutor.execute (D:\\Immigration_sys\\immigration-system\\backend\\node_modules\\src\\persistence\\SubjectExecutor.ts:137:9)\n    at async EntityPersistExecutor.execute (D:\\Immigration_sys\\immigration-system\\backend\\node_modules\\src\\persistence\\EntityPersistExecutor.ts:182:21)\n    at async TestDataDependencyManager.createEntity (D:\\Immigration_sys\\immigration-system\\backend\\src\\tests\\testDataDependencyManager.ts:595:29)\n    at async TestDataDependencyManager.createTestData (D:\\Immigration_sys\\immigration-system\\backend\\src\\tests\\testDataDependencyManager.ts:123:22)\n    at async TestDataDependencyManager.createTestScenario (D:\\Immigration_sys\\immigration-system\\backend\\src\\tests\\testDataDependencyManager.ts:184:5)\n    at async TestFrameworkRunner.testDependencyManagement (D:\\Immigration_sys\\immigration-system\\backend\\src\\tests\\testFrameworkRunner.ts:273:24)"
+      },
+      "timestamp": "2025-08-26T06:20:13.539Z",
+      "severity": "critical"
+    },
+    {
+      "type": "validation",
+      "component": "DataValidation",
+      "title": "Test Results",
+      "content": {
+        "userData": {
+          "email": "jordanjones610@sample.net",
+          "password": "Test123!@#",
+          "role": "customer",
+          "first_name": "Jordan",
+          "last_name": "Jones",
+          "phone": "+1 (514) 216-1416"
+        },
+        "validation": {
+          "isValid": true,
+          "overallScore": 100,
+          "results": {},
+          "errors": [],
+          "warnings": [],
+          "recommendations": [],
+          "timestamp": "2025-08-26T06:20:13.541Z"
+        },
+        "performanceTime": 0,
+        "tests": [
+          {
+            "name": "Hardcoded Data Detection",
+            "passed": true,
+            "score": 100,
+            "message": "No hardcoded data detected",
+            "duration": 1
+          },
+          {
+            "name": "Full Validation Suite",
+            "passed": true,
+            "score": 100,
+            "message": "Validation passed with score 100/100",
+            "duration": 0
+          },
+          {
+            "name": "Performance Validation",
+            "passed": true,
+            "score": 100,
+            "message": "Generated 10 datasets in 0ms",
+            "duration": 0
+          }
+        ]
+      },
+      "timestamp": "2025-08-26T06:20:13.541Z",
+      "severity": "low"
+    },
+    {
+      "type": "validation",
+      "component": "QualityGates",
+      "title": "Test Results",
+      "content": {
+        "gates": 8,
+        "pipeline": "phase3-1756189213396-qg",
+        "execution": {
+          "status": "failed",
+          "overallScore": 100,
+          "passedGates": 1,
+          "failedGates": 1,
+          "skippedGates": 0,
+          "totalGates": 2,
+          "gateResults": {},
+          "recommendations": [
+            "Review failed mock data validations",
+            "Check MockDataFactory implementation for compliance issues",
+            "Ensure all generated data follows dynamic generation rules"
+          ],
+          "pipelineId": "phase3-1756189213396-qg",
+          "executionTime": 6033,
+          "summary": "1/2 quality gates failed (score: 100/100)"
+        },
+        "tests": [
+          {
+            "name": "Gate Registration",
+            "passed": true,
+            "score": 100,
+            "message": "8 quality gates registered",
+            "duration": 0
+          },
+          {
+            "name": "Pipeline Creation",
+            "passed": true,
+            "score": 100,
+            "message": "Pipeline created with 2 gates",
+            "duration": 0
+          },
+          {
+            "name": "Pipeline Execution",
+            "passed": false,
+            "score": 100,
+            "message": "Pipeline failed with score 100/100",
+            "duration": 6033
+          }
+        ]
+      },
+      "timestamp": "2025-08-26T06:20:19.575Z",
+      "severity": "medium"
+    },
+    {
+      "type": "validation",
+      "component": "QualityPipeline",
+      "title": "Pipeline Execution",
+      "content": {
+        "pipelineId": "phase3-1756189213396-comprehensive",
+        "status": "passed",
+        "overallScore": 100,
+        "executionTime": 2002,
+        "gateResults": [
+          {
+            "gateId": "mock_data_validation",
+            "passed": true,
+            "score": 100,
+            "message": "All 3 mock data validations passed"
+          },
+          {
+            "gateId": "test_data_consistency",
+            "passed": true,
+            "score": 100,
+            "message": "2/2 consistency tests passed"
+          },
+          {
+            "gateId": "performance_standards",
+            "passed": true,
+            "score": 100,
+            "message": "Performance tests: 3/3 passed (avg: 0.0ms)"
+          },
+          {
+            "gateId": "security_compliance",
+            "passed": true,
+            "score": 100,
+            "message": "1/1 security checks passed"
+          }
+        ]
+      },
+      "timestamp": "2025-08-26T06:20:21.577Z",
+      "severity": "low"
+    },
+    {
+      "type": "performance",
+      "component": "TestSuite",
+      "title": "Test Suite Completed",
+      "content": {
+        "executionTime": 8180,
+        "overallScore": 67,
+        "passRate": 75
+      },
+      "timestamp": "2025-08-26T06:20:21.577Z",
+      "severity": "low"
+    },
+    {
+      "type": "configuration",
+      "component": "Cleanup",
+      "title": "Cleanup Completed",
+      "content": {
+        "sessionId": "phase3-1756189213396",
+        "timestamp": "2025-08-26T06:20:21.645Z"
+      },
+      "timestamp": "2025-08-26T06:20:21.645Z",
+      "severity": "low"
+    }
+  ],
+  "timestamp": "2025-08-26T06:20:19.575Z",
+  "qualityPipeline": {
+    "status": "passed",
+    "overallScore": 100,
+    "passedGates": 4,
+    "failedGates": 0,
+    "skippedGates": 0,
+    "totalGates": 4,
+    "gateResults": {
+      "mock_data_validation": {
+        "passed": true,
+        "score": 100,
+        "message": "All 3 mock data validations passed",
+        "details": {
+          "metrics": {
+            "passedValidations": 3,
+            "totalValidations": 3,
+            "passRate": 100
+          },
+          "validations": [
+            {
+              "name": "User Data Validation",
+              "passed": true,
+              "score": 100,
+              "message": "User Data Validation passed"
+            },
+            {
+              "name": "Customer Data Validation",
+              "passed": true,
+              "score": 100,
+              "message": "Customer Data Validation passed"
+            },
+            {
+              "name": "Case Data Validation",
+              "passed": true,
+              "score": 100,
+              "message": "Case Data Validation passed"
+            }
+          ],
+          "evidence": [
+            {
+              "type": "data",
+              "content": {
+                "generatedData": [
+                  {
+                    "name": "User Data Validation",
+                    "valid": true
+                  },
+                  {
+                    "name": "Customer Data Validation",
+                    "valid": true
+                  },
+                  {
+                    "name": "Case Data Validation",
+                    "valid": true
+                  }
+                ]
+              },
+              "timestamp": "2025-08-26T06:20:21.575Z"
+            }
+          ]
+        },
+        "executionTime": 0
+      },
+      "test_data_consistency": {
+        "passed": true,
+        "score": 100,
+        "message": "2/2 consistency tests passed",
+        "details": {
+          "metrics": {
+            "passedValidations": 2,
+            "totalValidations": 2,
+            "consistencyScore": 100
+          },
+          "validations": [
+            {
+              "name": "Seed Consistency Test",
+              "passed": true,
+              "score": 100,
+              "message": "Same seed produces identical data"
+            },
+            {
+              "name": "Seed Variability Test",
+              "passed": true,
+              "score": 100,
+              "message": "Different seeds produce different data"
+            }
+          ],
+          "evidence": [
+            {
+              "type": "data",
+              "content": {
+                "user1": {
+                  "email": "taylorbrown521@demo.org",
+                  "password": "Test123!@#",
+                  "role": "customer",
+                  "first_name": "Taylor",
+                  "last_name": "Brown",
+                  "phone": "+1 (416) 984-5751"
+                },
+                "user2": {
+                  "email": "taylorbrown521@demo.org",
+                  "password": "Test123!@#",
+                  "role": "customer",
+                  "first_name": "Taylor",
+                  "last_name": "Brown",
+                  "phone": "+1 (416) 984-5751"
+                },
+                "user3": {
+                  "email": "morgangarcia873@demo.org",
+                  "password": "Test123!@#",
+                  "role": "customer",
+                  "first_name": "Morgan",
+                  "last_name": "Garcia",
+                  "phone": "+1 (506) 206-4951"
+                }
+              },
+              "timestamp": "2025-08-26T06:20:21.576Z"
+            }
+          ]
+        },
+        "executionTime": 1
+      },
+      "performance_standards": {
+        "passed": true,
+        "score": 100,
+        "message": "Performance tests: 3/3 passed (avg: 0.0ms)",
+        "details": {
+          "metrics": {
+            "datagenerationperformance": 0,
+            "batchdatagenerationperformance": 0,
+            "validationperformance": 0,
+            "averagePerformance": 0,
+            "performanceScore": 100
+          },
+          "validations": [
+            {
+              "name": "Data Generation Performance",
+              "passed": true,
+              "score": 100,
+              "message": "Data Generation Performance completed in 0ms (threshold: 100ms)"
+            },
+            {
+              "name": "Batch Data Generation Performance",
+              "passed": true,
+              "score": 100,
+              "message": "Batch Data Generation Performance completed in 0ms (threshold: 500ms)"
+            },
+            {
+              "name": "Validation Performance",
+              "passed": true,
+              "score": 100,
+              "message": "Validation Performance completed in 0ms (threshold: 200ms)"
+            }
+          ],
+          "evidence": [
+            {
+              "type": "metric",
+              "content": {
+                "datagenerationperformance": 0,
+                "batchdatagenerationperformance": 0,
+                "validationperformance": 0,
+                "averagePerformance": 0,
+                "performanceScore": 100
+              },
+              "timestamp": "2025-08-26T06:20:21.576Z"
+            }
+          ]
+        },
+        "executionTime": 0
+      },
+      "security_compliance": {
+        "passed": true,
+        "score": 100,
+        "message": "1/1 security checks passed",
+        "details": {
+          "metrics": {
+            "passedValidations": 1,
+            "totalValidations": 1,
+            "securityScore": 100
+          },
+          "validations": [
+            {
+              "name": "Security Data Check",
+              "passed": true,
+              "score": 100,
+              "message": "No security issues detected"
+            }
+          ],
+          "evidence": []
+        },
+        "executionTime": 1
+      }
+    },
+    "recommendations": [],
+    "pipelineId": "phase3-1756189213396-comprehensive",
+    "executionTime": 2002,
+    "summary": "All 4 quality gates passed with score 100/100"
+  }
+}

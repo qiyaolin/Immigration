@@ -1,0 +1,51 @@
+{
+  "timestamp": "2025-08-27T21:22:47.823Z",
+  "summary": {
+    "totalTestSuites": 4,
+    "totalTests": 0,
+    "passed": 0,
+    "failed": 0,
+    "skipped": 0,
+    "successRate": "NaN",
+    "totalDuration": "70.69s"
+  },
+  "suiteResults": [
+    {
+      "suiteName": "API端到端测试",
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "duration": 22849,
+      "successRate": null
+    },
+    {
+      "suiteName": "数据库事务测试",
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "duration": 17096,
+      "successRate": null
+    },
+    {
+      "suiteName": "外部服务集成测试",
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "duration": 15279,
+      "successRate": null
+    },
+    {
+      "suiteName": "API覆盖率验证测试",
+      "passed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "duration": 15461,
+      "successRate": null
+    }
+  ],
+  "coverage": {
+    "overall": null,
+    "byCategory": []
+  },
+  "recommendations": []
+}

@@ -1,0 +1,39 @@
+# Development Dockerfile for Backend Service
+FROM node:18-alpine
+
+# Install development tools
+RUN apk add --no-cache \
+    python3 \
+    make \
+    g++ \
+    git \
+    curl
+
+# Set working directory
+WORKDIR /app
+
+# Copy package files
+COPY package*.json ./
+
+# Install all dependencies (including dev)
+RUN npm install && \
+    npm install -g nodemon typescript ts-node
+
+# Copy application files
+COPY . .
+
+# Expose port
+EXPOSE 3001
+
+# Expose debugger port
+EXPOSE 9229
+
+# Volume for hot-reload
+VOLUME ["/app/src"]
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -f http://localhost:3001/health || exit 1
+
+# Development command with hot-reload and debugging
+CMD ["nodemon", "--exec", "ts-node", "--inspect=0.0.0.0:9229", "src/app.ts"]

@@ -1,0 +1,16 @@
+# Copy this file to terraform.tfvars and fill in your values
+# DO NOT commit terraform.tfvars to version control
+
+project_id      = "your-gcp-project-id"
+region          = "us-central1"
+environment     = "prod"
+
+# Database configuration
+db_password     = "your-secure-database-password"
+
+# Application secrets
+jwt_secret      = "your-jwt-secret-key-minimum-32-characters"
+encryption_key  = "your-encryption-key-32-characters-long"
+
+# Frontend configuration
+frontend_url    = "https://your-domain.com"

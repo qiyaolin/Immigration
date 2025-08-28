@@ -1,0 +1,114 @@
+services:
+  postgres-test:
+    image: postgres:15-alpine
+    container_name: immigration-postgres-test
+    environment:
+      POSTGRES_DB: immigration_test
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_password
+      # Ensure authentication method allows connections
+      POSTGRES_HOST_AUTH_METHOD: md5
+    ports:
+      - "5433:5432"  # Expose port for external testing
+    volumes:
+      - ../../database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      # Add script to configure authentication for external connections
+      - ../../database/test-auth.sql:/docker-entrypoint-initdb.d/02-test-auth.sql
+    networks:
+      - immigration-test
+    # Add health check
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_user -d immigration_test"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis-test:
+    image: redis:7-alpine
+    container_name: immigration-redis-test
+    ports:
+      - "6380:6379"  # Expose port for external testing
+    networks:
+      - immigration-test
+    # Add health check
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  minio-test:
+    image: minio/minio:RELEASE.2023-08-04T17-40-21Z
+    container_name: immigration-minio-test
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: test_admin
+      MINIO_ROOT_PASSWORD: test_password
+    ports:
+      - "9003:9000"  # Expose MinIO API port for external testing
+      - "9004:9001"  # Expose MinIO console port
+    networks:
+      - immigration-test
+    # Add health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  backend-test:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    container_name: immigration-backend-test
+    env_file:
+      - ../../.env.docker-test
+    environment:
+      - NODE_ENV=test
+      - PORT=3000
+    ports:
+      - "3001:3000"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      minio-test:
+        condition: service_healthy
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD", "node", "--eval", "require('http').get('http://localhost:3000/health', (res) => { process.exit(res.statusCode === 200 ? 0 : 1) })"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  frontend-test:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+    container_name: immigration-frontend-test
+    environment:
+      VITE_API_URL: http://backend-test:3001/api
+    depends_on:
+      - backend-test
+    networks:
+      - immigration-test
+
+  nginx-test:
+    image: nginx:1.25
+    container_name: immigration-nginx-test
+    volumes:
+      - ../nginx/nginx.test.conf:/etc/nginx/nginx.conf
+    ports:
+      - "8080:80"
+    depends_on:
+      - frontend-test
+      - backend-test
+    networks:
+      - immigration-test
+
+networks:
+  immigration-test:
+    driver: bridge

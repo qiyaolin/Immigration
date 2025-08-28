@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "message": "Form validation passed",
+  "data": {
+    "form_id": "test-form-uuid",
+    "is_valid": true,
+    "validation_errors": [],
+    "validation_warnings": [],
+    "completion_percentage": 100,
+    "required_fields_filled": 15,
+    "total_required_fields": 15,
+    "validated_at": "2025-08-27T10:00:00.000Z"
+  }
+}

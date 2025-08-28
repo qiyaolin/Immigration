@@ -1,0 +1,193 @@
+name: Validate CI/CD Configuration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+      - 'cloudbuild.yaml'
+      - 'docker-compose*.yml'
+      - '**/Dockerfile*'
+
+jobs:
+  validate-workflows:
+    name: Validate GitHub Actions Workflows
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Validate workflow syntax
+        run: |
+          for workflow in .github/workflows/*.yml; do
+            echo "Validating $workflow..."
+            python -c "import yaml; yaml.safe_load(open('$workflow'))" || exit 1
+          done
+          echo "All workflows are valid!"
+
+  validate-docker:
+    name: Validate Docker Configuration
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Validate Dockerfiles
+        run: |
+          # Check if Dockerfiles exist
+          for dockerfile in backend/Dockerfile backend/Dockerfile.dev frontend/Dockerfile frontend/Dockerfile.dev; do
+            if [ -f "$dockerfile" ]; then
+              echo "✓ $dockerfile exists"
+              # Validate Dockerfile syntax using hadolint
+              docker run --rm -i hadolint/hadolint < "$dockerfile" || true
+            else
+              echo "✗ $dockerfile not found"
+              exit 1
+            fi
+          done
+      
+      - name: Validate docker-compose files
+        run: |
+          # Validate docker-compose syntax
+          for compose_file in docker-compose.dev.yml docker-compose.test.yml; do
+            if [ -f "$compose_file" ]; then
+              echo "Validating $compose_file..."
+              docker-compose -f "$compose_file" config > /dev/null
+              echo "✓ $compose_file is valid"
+            else
+              echo "✗ $compose_file not found"
+            fi
+          done
+
+  validate-gcp:
+    name: Validate GCP Configuration
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Validate Cloud Build configuration
+        run: |
+          if [ -f "cloudbuild.yaml" ]; then
+            echo "Validating cloudbuild.yaml..."
+            python -c "import yaml; yaml.safe_load(open('cloudbuild.yaml'))" || exit 1
+            echo "✓ cloudbuild.yaml is valid"
+          else
+            echo "✗ cloudbuild.yaml not found"
+            exit 1
+          fi
+
+  test-scripts:
+    name: Test Deployment Scripts
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Make scripts executable
+        run: |
+          chmod +x scripts/*.sh
+      
+      - name: Shellcheck validation
+        run: |
+          # Install shellcheck
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          
+          # Validate shell scripts
+          for script in scripts/*.sh; do
+            echo "Checking $script..."
+            shellcheck "$script" || true
+          done
+      
+      - name: Test script syntax
+        run: |
+          for script in scripts/*.sh; do
+            echo "Testing syntax of $script..."
+            bash -n "$script"
+            echo "✓ $script syntax is valid"
+          done
+
+  dry-run-test:
+    name: Dry Run Test Environment
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Create stub directories and files
+        run: |
+          # Create necessary directories
+          mkdir -p backend/src frontend/src database
+          
+          # Create stub files for testing
+          echo "{}" > backend/package.json
+          echo "{}" > frontend/package.json
+          echo "-- Test SQL" > database/init.sql
+          
+          # Create stub app files
+          echo "console.log('test');" > backend/src/app.ts
+          echo "export default function App() {}" > frontend/src/App.tsx
+      
+      - name: Test docker-compose configuration
+        run: |
+          # Dry run docker-compose
+          docker-compose -f docker-compose.test.yml config
+          echo "✓ Docker Compose configuration is valid"
+      
+      - name: Validate environment variables
+        run: |
+          # Check for required environment variables in workflows
+          echo "Checking for required secrets in workflows..."
+          
+          required_secrets=(
+            "GCP_PROJECT_ID"
+            "GCP_SA_KEY"
+            "PRODUCTION_API_URL"
+            "DB_HOST"
+            "DB_USER"
+            "DB_PASSWORD"
+            "JWT_SECRET"
+          )
+          
+          for secret in "${required_secrets[@]}"; do
+            if grep -q "\${{ secrets.$secret }}" .github/workflows/ci-cd.yml; then
+              echo "✓ Secret $secret is referenced"
+            else
+              echo "⚠ Warning: Secret $secret might be missing"
+            fi
+          done
+
+  summary:
+    name: Validation Summary
+    runs-on: ubuntu-latest
+    needs: [validate-workflows, validate-docker, validate-gcp, test-scripts, dry-run-test]
+    if: always()
+    
+    steps:
+      - name: Summary Report
+        run: |
+          echo "# CI/CD Configuration Validation Summary"
+          echo ""
+          echo "## Results:"
+          echo "- GitHub Actions Workflows: ${{ needs.validate-workflows.result }}"
+          echo "- Docker Configuration: ${{ needs.validate-docker.result }}"
+          echo "- GCP Configuration: ${{ needs.validate-gcp.result }}"
+          echo "- Deployment Scripts: ${{ needs.test-scripts.result }}"
+          echo "- Dry Run Test: ${{ needs.dry-run-test.result }}"
+          echo ""
+          
+          if [ "${{ needs.validate-workflows.result }}" == "success" ] && \
+             [ "${{ needs.validate-docker.result }}" == "success" ] && \
+             [ "${{ needs.validate-gcp.result }}" == "success" ] && \
+             [ "${{ needs.test-scripts.result }}" == "success" ] && \
+             [ "${{ needs.dry-run-test.result }}" == "success" ]; then
+            echo "✅ All validations passed successfully!"
+          else
+            echo "❌ Some validations failed. Please review the logs above."
+            exit 1
+          fi

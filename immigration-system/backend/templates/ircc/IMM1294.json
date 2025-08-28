@@ -1,0 +1,314 @@
+{
+  "formType": "IMM1294", 
+  "templateName": "IRCC IMM 1294 - Application for a Work Permit Made Outside of Canada",
+  "templatePath": "/templates/ircc/IMM1294.json",
+  "officialVersion": "2024-07",
+  "description": "Application for a Work Permit Made Outside of Canada",
+  "fields": [
+    {
+      "name": "family_name",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 200, "width": 300, "height": 25 },
+      "maxLength": 50,
+      "label": "Family name (surname)"
+    },
+    {
+      "name": "given_name",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 230, "width": 300, "height": 25 },
+      "maxLength": 50,
+      "label": "Given name(s)"
+    },
+    {
+      "name": "other_names",
+      "type": "text",
+      "required": false,
+      "position": { "x": 150, "y": 260, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Other names used"
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "required": true,
+      "position": { "x": 150, "y": 290, "width": 200, "height": 25 },
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "format": "YYYY-MM-DD",
+      "label": "Date of birth"
+    },
+    {
+      "name": "country_of_birth",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 320, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Country of birth"
+    },
+    {
+      "name": "city_of_birth",
+      "type": "text",
+      "required": false,
+      "position": { "x": 150, "y": 350, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "City/Town of birth"
+    },
+    {
+      "name": "sex",
+      "type": "select",
+      "required": true,
+      "position": { "x": 150, "y": 380, "width": 200, "height": 25 },
+      "options": ["Male", "Female", "Another gender identity"],
+      "label": "Sex"
+    },
+    {
+      "name": "marital_status",
+      "type": "select",
+      "required": true,
+      "position": { "x": 150, "y": 410, "width": 200, "height": 25 },
+      "options": [
+        "Single",
+        "Married", 
+        "Common-law",
+        "Divorced",
+        "Separated",
+        "Widowed"
+      ],
+      "label": "Current marital status"
+    },
+    {
+      "name": "passport_number",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 450, "width": 200, "height": 25 },
+      "pattern": "^[A-Z0-9]{6,15}$",
+      "maxLength": 15,
+      "label": "Passport number"
+    },
+    {
+      "name": "passport_country",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 480, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Country of passport"
+    },
+    {
+      "name": "passport_expiry",
+      "type": "date",
+      "required": true,
+      "position": { "x": 150, "y": 510, "width": 200, "height": 25 },
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "format": "YYYY-MM-DD",
+      "label": "Passport expiry date"
+    },
+    {
+      "name": "nationality",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 540, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Nationality"
+    },
+    {
+      "name": "current_country_of_residence",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 570, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Current country of residence"
+    },
+    {
+      "name": "current_address_abroad",
+      "type": "textarea",
+      "required": true,
+      "position": { "x": 150, "y": 600, "width": 400, "height": 80 },
+      "maxLength": 500,
+      "label": "Current address"
+    },
+    {
+      "name": "phone_number",
+      "type": "text",
+      "required": false,
+      "position": { "x": 150, "y": 690, "width": 250, "height": 25 },
+      "pattern": "^\\+?[0-9\\s.-]{10,20}$",
+      "label": "Telephone number"
+    },
+    {
+      "name": "email",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 720, "width": 300, "height": 25 },
+      "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+      "maxLength": 100,
+      "label": "Email address"
+    },
+    {
+      "name": "intended_work_location",
+      "type": "textarea",
+      "required": true,
+      "position": { "x": 150, "y": 750, "width": 400, "height": 60 },
+      "maxLength": 300,
+      "label": "Intended work location in Canada"
+    },
+    {
+      "name": "job_title",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 820, "width": 400, "height": 25 },
+      "maxLength": 100,
+      "label": "Job title or position"
+    },
+    {
+      "name": "employer_name",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 850, "width": 400, "height": 25 },
+      "maxLength": 200,
+      "label": "Name of employer in Canada"
+    },
+    {
+      "name": "noc_code",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 880, "width": 100, "height": 25 },
+      "pattern": "^\\d{5}$",
+      "maxLength": 5,
+      "label": "NOC code"
+    },
+    {
+      "name": "intended_duration",
+      "type": "select",
+      "required": true,
+      "position": { "x": 150, "y": 910, "width": 200, "height": 25 },
+      "options": [
+        "Less than 6 months",
+        "6 months to 1 year",
+        "1 to 2 years",
+        "2 to 3 years",
+        "More than 3 years"
+      ],
+      "label": "Intended duration of work"
+    }
+  ],
+  "validationRules": [
+    {
+      "field": "family_name",
+      "rule": "required",
+      "message": "Family name is required",
+      "severity": "error"
+    },
+    {
+      "field": "given_name",
+      "rule": "required", 
+      "message": "Given name is required",
+      "severity": "error"
+    },
+    {
+      "field": "date_of_birth",
+      "rule": "required_and_format",
+      "message": "Valid date of birth is required",
+      "severity": "error"
+    },
+    {
+      "field": "passport_number",
+      "rule": "required_and_pattern",
+      "message": "Valid passport number is required",
+      "severity": "error"
+    },
+    {
+      "field": "email",
+      "rule": "required_and_email",
+      "message": "Valid email address is required",
+      "severity": "error"
+    },
+    {
+      "field": "noc_code",
+      "rule": "required_and_pattern",
+      "message": "Valid 5-digit NOC code is required",
+      "severity": "error"
+    }
+  ],
+  "signatures": [
+    {
+      "name": "applicant_signature",
+      "type": "applicant",
+      "position": { "x": 100, "y": 950, "width": 200, "height": 60 },
+      "required": true,
+      "label": "Signature of applicant"
+    },
+    {
+      "name": "applicant_date",
+      "type": "applicant",
+      "position": { "x": 350, "y": 950, "width": 100, "height": 60 },
+      "required": true,
+      "label": "Date"
+    },
+    {
+      "name": "representative_signature",
+      "type": "representative",
+      "position": { "x": 100, "y": 1020, "width": 200, "height": 60 },
+      "required": false,
+      "label": "Signature of representative (if applicable)"
+    }
+  ],
+  "sections": [
+    {
+      "title": "Personal Information",
+      "fields": [
+        "family_name",
+        "given_name",
+        "other_names",
+        "date_of_birth",
+        "country_of_birth",
+        "city_of_birth",
+        "sex",
+        "marital_status"
+      ]
+    },
+    {
+      "title": "Travel Document Information",
+      "fields": [
+        "passport_number",
+        "passport_country",
+        "passport_expiry",
+        "nationality"
+      ]
+    },
+    {
+      "title": "Contact Information",
+      "fields": [
+        "current_country_of_residence",
+        "current_address_abroad",
+        "phone_number",
+        "email"
+      ]
+    },
+    {
+      "title": "Work Information",
+      "fields": [
+        "intended_work_location",
+        "job_title",
+        "employer_name",
+        "noc_code",
+        "intended_duration"
+      ]
+    }
+  ],
+  "officialInstructions": {
+    "completionTime": "Allow 2-4 hours to complete this form",
+    "requiredDocuments": [
+      "Copy of passport",
+      "Job offer letter",
+      "Labour Market Impact Assessment (LMIA)",
+      "Educational credentials",
+      "Proof of funds"
+    ],
+    "fees": {
+      "amount": 155,
+      "currency": "CAD", 
+      "paymentMethods": ["Online", "Money order", "Certified cheque"]
+    }
+  }
+}

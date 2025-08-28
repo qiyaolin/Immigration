@@ -1,0 +1,145 @@
+steps:
+  # Install Backend Dependencies
+  - name: 'node:18'
+    entrypoint: 'npm'
+    args: ['ci', '--only=production']
+    dir: 'backend'
+    id: 'install-backend-deps'
+
+  # Install Frontend Dependencies
+  - name: 'node:18'
+    entrypoint: 'npm'
+    args: ['ci', '--only=production']
+    dir: 'frontend'
+    id: 'install-frontend-deps'
+
+  # Run Backend Tests
+  - name: 'node:18'
+    entrypoint: 'npm'
+    args: ['test']
+    dir: 'backend'
+    id: 'test-backend'
+    waitFor: ['install-backend-deps']
+
+  # Run Frontend Tests
+  - name: 'node:18'
+    entrypoint: 'npm'
+    args: ['test']
+    dir: 'frontend'
+    id: 'test-frontend'
+    waitFor: ['install-frontend-deps']
+
+  # Build Backend
+  - name: 'gcr.io/cloud-builders/docker'
+    args: 
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/immigration-backend:$SHORT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/immigration-backend:latest'
+      - '--build-arg'
+      - 'NODE_ENV=production'
+      - './backend'
+    id: 'build-backend'
+    waitFor: ['test-backend']
+
+  # Build Frontend
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/immigration-frontend:$SHORT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/immigration-frontend:latest'
+      - '--build-arg'
+      - 'REACT_APP_API_URL=${_API_URL}'
+      - './frontend'
+    id: 'build-frontend'
+    waitFor: ['test-frontend']
+
+  # Push Backend Image
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/immigration-backend:$SHORT_SHA'
+    id: 'push-backend'
+    waitFor: ['build-backend']
+
+  # Push Frontend Image
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/immigration-frontend:$SHORT_SHA'
+    id: 'push-frontend'
+    waitFor: ['build-frontend']
+
+  # Deploy Backend to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - 'immigration-backend'
+      - '--image'
+      - 'gcr.io/$PROJECT_ID/immigration-backend:$SHORT_SHA'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--service-account'
+      - '${_SERVICE_ACCOUNT}'
+      - '--set-env-vars'
+      - 'NODE_ENV=production,DB_HOST=${_DB_HOST},DB_USER=${_DB_USER},DB_NAME=${_DB_NAME},REDIS_HOST=${_REDIS_HOST},GCS_BUCKET=${_GCS_BUCKET},GCP_PROJECT_ID=$PROJECT_ID'
+      - '--set-secrets'
+      - 'DB_PASSWORD=${_DB_PASSWORD_SECRET}:latest,JWT_SECRET=${_JWT_SECRET}:latest,REDIS_PASSWORD=${_REDIS_PASSWORD_SECRET}:latest,ENCRYPTION_KEY=${_ENCRYPTION_KEY_SECRET}:latest'
+      - '--max-instances'
+      - '50'
+      - '--cpu'
+      - '2'
+      - '--memory'
+      - '4Gi'
+    id: 'deploy-backend'
+    waitFor: ['push-backend']
+
+  # Deploy Frontend to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - 'immigration-frontend'
+      - '--image'
+      - 'gcr.io/$PROJECT_ID/immigration-frontend:$SHORT_SHA'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--max-instances'
+      - '10'
+      - '--cpu'
+      - '1'
+      - '--memory'
+      - '2Gi'
+    id: 'deploy-frontend'
+    waitFor: ['push-frontend']
+
+# Substitutions for environment variables
+substitutions:
+  _REGION: 'us-central1'
+  _SERVICE_ACCOUNT: 'immigration-service-prod@${PROJECT_ID}.iam.gserviceaccount.com'
+  _API_URL: 'https://immigration-backend-${_REGION}-${PROJECT_ID}.a.run.app'
+  _DB_HOST: '${_DB_CONNECTION_NAME}'
+  _DB_USER: 'immigration_user'
+  _DB_NAME: 'immigration_prod'
+  _REDIS_HOST: '${_REDIS_IP}'
+  _GCS_BUCKET: 'immigration-documents-prod-${PROJECT_ID}'
+  _DB_PASSWORD_SECRET: 'db-password'
+  _JWT_SECRET: 'jwt-secret'
+  _REDIS_PASSWORD_SECRET: 'redis-password'
+  _ENCRYPTION_KEY_SECRET: 'encryption-key'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: 'E2_HIGHCPU_8'

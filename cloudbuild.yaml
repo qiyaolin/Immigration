@@ -1,0 +1,327 @@
+# Google Cloud Build configuration
+# This file defines the build steps for CI/CD pipeline in Google Cloud Platform
+
+substitutions:
+  _REGION: us-central1
+  _SERVICE_NAME_BACKEND: immigration-backend
+  _SERVICE_NAME_FRONTEND: immigration-frontend
+  _CLUSTER_NAME: immigration-cluster
+  _CLUSTER_ZONE: us-central1-a
+
+options:
+  machineType: 'E2_HIGHCPU_8'
+  logging: CLOUD_LOGGING_ONLY
+  substitutionOption: 'ALLOW_LOOSE'
+
+steps:
+  # ============================================
+  # Step 1: Install Dependencies and Run Tests
+  # ============================================
+  
+  # Backend Testing
+  - name: 'node:18'
+    id: 'test-backend'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        cd backend
+        npm ci
+        npm run lint || true
+        npm test -- --coverage
+    env:
+      - 'NODE_ENV=test'
+      - 'CI=true'
+  
+  # Frontend Testing
+  - name: 'node:18'
+    id: 'test-frontend'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        cd frontend
+        npm ci
+        npm run lint || true
+        npm test -- --coverage --watchAll=false
+    env:
+      - 'CI=true'
+      - 'REACT_APP_API_URL=http://localhost:3001'
+  
+  # ============================================
+  # Step 2: Build Docker Images
+  # ============================================
+  
+  # Build Backend Docker Image
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-backend'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:$COMMIT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:latest'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:$BRANCH_NAME'
+      - '--cache-from'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:latest'
+      - '--build-arg'
+      - 'NODE_ENV=production'
+      - '--build-arg'
+      - 'BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)'
+      - '--build-arg'
+      - 'VCS_REF=$COMMIT_SHA'
+      - './backend'
+    waitFor: ['test-backend']
+  
+  # Build Frontend Docker Image
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-frontend'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:$COMMIT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:latest'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:$BRANCH_NAME'
+      - '--cache-from'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:latest'
+      - '--build-arg'
+      - 'REACT_APP_API_URL=https://api.immigration.com'
+      - '--build-arg'
+      - 'BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)'
+      - '--build-arg'
+      - 'VCS_REF=$COMMIT_SHA'
+      - './frontend'
+    waitFor: ['test-frontend']
+  
+  # ============================================
+  # Step 3: Push Images to Container Registry
+  # ============================================
+  
+  # Push Backend Images
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'push-backend'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}'
+    waitFor: ['build-backend']
+  
+  # Push Frontend Images
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'push-frontend'
+    args:
+      - 'push'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}'
+    waitFor: ['build-frontend']
+  
+  # ============================================
+  # Step 4: Database Migration (Production Only)
+  # ============================================
+  
+  - name: 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:$COMMIT_SHA'
+    id: 'migrate-database'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "main" ]; then
+          echo "Running production database migrations..."
+          npm run migrate:production
+        else
+          echo "Skipping migrations for non-production branch"
+        fi
+    env:
+      - 'NODE_ENV=production'
+      - 'DATABASE_URL=${_DATABASE_URL}'
+    secretEnv: ['DATABASE_URL']
+    waitFor: ['push-backend']
+  
+  # ============================================
+  # Step 5: Deploy to Cloud Run
+  # ============================================
+  
+  # Deploy Backend to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-backend'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE_NAME_BACKEND}'
+      - '--image'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:$COMMIT_SHA'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--service-account'
+      - 'backend-service@$PROJECT_ID.iam.gserviceaccount.com'
+      - '--set-env-vars'
+      - 'NODE_ENV=production,GCP_PROJECT_ID=$PROJECT_ID'
+      - '--set-secrets'
+      - 'DB_HOST=db-host:latest,DB_PORT=db-port:latest,DB_NAME=db-name:latest,DB_USER=db-user:latest,DB_PASSWORD=db-password:latest,REDIS_HOST=redis-host:latest,REDIS_PORT=redis-port:latest,REDIS_PASSWORD=redis-password:latest,JWT_SECRET=jwt-secret:latest,ENCRYPTION_KEY=encryption-key:latest,GCS_BUCKET=gcs-bucket:latest'
+      - '--add-cloudsql-instances'
+      - '$PROJECT_ID:${_REGION}:immigration-db'
+      - '--cpu'
+      - '2'
+      - '--memory'
+      - '4Gi'
+      - '--min-instances'
+      - '1'
+      - '--max-instances'
+      - '50'
+      - '--timeout'
+      - '300'
+      - '--concurrency'
+      - '100'
+    waitFor: ['migrate-database']
+  
+  # Deploy Frontend to Cloud Run
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-frontend'
+    entrypoint: 'gcloud'
+    args:
+      - 'run'
+      - 'deploy'
+      - '${_SERVICE_NAME_FRONTEND}'
+      - '--image'
+      - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:$COMMIT_SHA'
+      - '--region'
+      - '${_REGION}'
+      - '--platform'
+      - 'managed'
+      - '--allow-unauthenticated'
+      - '--cpu'
+      - '1'
+      - '--memory'
+      - '2Gi'
+      - '--min-instances'
+      - '1'
+      - '--max-instances'
+      - '10'
+      - '--timeout'
+      - '60'
+      - '--concurrency'
+      - '200'
+    waitFor: ['push-frontend']
+  
+  # ============================================
+  # Step 6: Traffic Management
+  # ============================================
+  
+  # Update Traffic Split (Gradual Rollout)
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'update-traffic'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "main" ]; then
+          echo "Updating traffic to latest revision..."
+          
+          # Backend traffic update
+          gcloud run services update-traffic ${_SERVICE_NAME_BACKEND} \
+            --region=${_REGION} \
+            --to-latest=100
+          
+          # Frontend traffic update
+          gcloud run services update-traffic ${_SERVICE_NAME_FRONTEND} \
+            --region=${_REGION} \
+            --to-latest=100
+        else
+          echo "Staging deployment - keeping existing traffic split"
+        fi
+    waitFor: ['deploy-backend', 'deploy-frontend']
+  
+  # ============================================
+  # Step 7: Smoke Tests
+  # ============================================
+  
+  - name: 'gcr.io/cloud-builders/gcloud'
+    id: 'smoke-tests'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        # Get service URLs
+        BACKEND_URL=$(gcloud run services describe ${_SERVICE_NAME_BACKEND} \
+          --region=${_REGION} \
+          --format='value(status.url)')
+        
+        FRONTEND_URL=$(gcloud run services describe ${_SERVICE_NAME_FRONTEND} \
+          --region=${_REGION} \
+          --format='value(status.url)')
+        
+        echo "Backend URL: $BACKEND_URL"
+        echo "Frontend URL: $FRONTEND_URL"
+        
+        # Health checks
+        curl -f "$BACKEND_URL/health" || exit 1
+        curl -f "$FRONTEND_URL" || exit 1
+        
+        # API endpoint test
+        curl -f "$BACKEND_URL/api/v1/status" || exit 1
+        
+        echo "Smoke tests passed successfully!"
+    waitFor: ['update-traffic']
+  
+  # ============================================
+  # Step 8: Clean up old images
+  # ============================================
+  
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'cleanup-images'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        # Keep only the last 10 images for each service
+        echo "Cleaning up old images..."
+        
+        # Backend images cleanup
+        gcloud container images list-tags gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND} \
+          --limit=999 \
+          --sort-by=~TIMESTAMP \
+          --format='get(digest)' | \
+          tail -n +11 | \
+          xargs -I {} gcloud container images delete \
+            "gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}@{}" --quiet || true
+        
+        # Frontend images cleanup
+        gcloud container images list-tags gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND} \
+          --limit=999 \
+          --sort-by=~TIMESTAMP \
+          --format='get(digest)' | \
+          tail -n +11 | \
+          xargs -I {} gcloud container images delete \
+            "gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}@{}" --quiet || true
+    waitFor: ['smoke-tests']
+
+# Build artifacts to store
+artifacts:
+  objects:
+    location: 'gs://$PROJECT_ID-build-artifacts'
+    paths:
+      - 'backend/coverage/**/*'
+      - 'frontend/coverage/**/*'
+
+# Build images
+images:
+  - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:$COMMIT_SHA'
+  - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:latest'
+  - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_BACKEND}:$BRANCH_NAME'
+  - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:$COMMIT_SHA'
+  - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:latest'
+  - 'gcr.io/$PROJECT_ID/${_SERVICE_NAME_FRONTEND}:$BRANCH_NAME'
+
+# Timeout for the entire build
+timeout: 1800s
+
+# Available secrets from Secret Manager
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/db-host/versions/latest
+      env: 'DATABASE_URL'

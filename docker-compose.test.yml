@@ -1,0 +1,160 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database for Testing
+  postgres-test:
+    image: postgres:15-alpine
+    container_name: immigration-postgres-test
+    environment:
+      POSTGRES_DB: immigration_test
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_password
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - ./database/test-data.sql:/docker-entrypoint-initdb.d/02-test-data.sql
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_user -d immigration_test"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache for Testing
+  redis-test:
+    image: redis:7-alpine
+    container_name: immigration-redis-test
+    ports:
+      - "6380:6379"
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MinIO Object Storage for Testing
+  minio-test:
+    image: minio/minio:RELEASE.2023-08-04T17-40-21Z
+    container_name: immigration-minio-test
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: test_admin
+      MINIO_ROOT_PASSWORD: test_password
+    ports:
+      - "9002:9000"
+      - "9003:9001"
+    volumes:
+      - minio_test_data:/data
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  # Backend Service for Testing
+  backend-test:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: immigration-backend-test
+    env_file:
+      - ./immigration-system/.env.docker-test
+    environment:
+      NODE_ENV: test
+      PORT: 3001
+    ports:
+      - "3002:3001"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      minio-test:
+        condition: service_healthy
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3001/health', (r) => {r.statusCode === 200 ? process.exit(0) : process.exit(1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Frontend Service for Testing
+  frontend-test:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        REACT_APP_API_URL: http://backend-test:3001
+    container_name: immigration-frontend-test
+    environment:
+      NODE_ENV: test
+    ports:
+      - "3003:80"
+    depends_on:
+      backend-test:
+        condition: service_healthy
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Nginx Reverse Proxy for Testing
+  nginx-test:
+    image: nginx:1.25-alpine
+    container_name: immigration-nginx-test
+    volumes:
+      - ./deployment/nginx/nginx.test.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:80"
+    depends_on:
+      - frontend-test
+      - backend-test
+    networks:
+      - immigration-test
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Test Runner Service (Optional)
+  test-runner:
+    build:
+      context: .
+      dockerfile: deployment/docker/Dockerfile.test-runner
+    container_name: immigration-test-runner
+    environment:
+      API_URL: http://backend-test:3001
+      FRONTEND_URL: http://frontend-test
+    volumes:
+      - ./test-results:/app/test-results
+    depends_on:
+      - backend-test
+      - frontend-test
+    networks:
+      - immigration-test
+    profiles:
+      - test-execution
+
+volumes:
+  minio_test_data:
+    driver: local
+
+networks:
+  immigration-test:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16

@@ -1,0 +1,315 @@
+{
+  "formType": "IMM5709",
+  "templateName": "IRCC IMM 5709 - Application to Change Conditions, Extend My Stay or Remain in Canada as a Worker",
+  "templatePath": "/templates/ircc/IMM5709.json",
+  "officialVersion": "2024-07",
+  "description": "Application to Change Conditions, Extend My Stay or Remain in Canada as a Worker",
+  "fields": [
+    {
+      "name": "family_name",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 200, "width": 300, "height": 25 },
+      "maxLength": 50,
+      "label": "Family name (surname)"
+    },
+    {
+      "name": "given_name",
+      "type": "text", 
+      "required": true,
+      "position": { "x": 150, "y": 230, "width": 300, "height": 25 },
+      "maxLength": 50,
+      "label": "Given name(s) (first name)"
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "required": true,
+      "position": { "x": 150, "y": 260, "width": 200, "height": 25 },
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "format": "YYYY-MM-DD",
+      "label": "Date of birth"
+    },
+    {
+      "name": "country_of_birth",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 290, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Country of birth"
+    },
+    {
+      "name": "sex",
+      "type": "select",
+      "required": true,
+      "position": { "x": 150, "y": 320, "width": 150, "height": 25 },
+      "options": ["Male", "Female", "Another gender identity"],
+      "label": "Sex"
+    },
+    {
+      "name": "passport_number",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 350, "width": 200, "height": 25 },
+      "pattern": "^[A-Z0-9]{6,15}$",
+      "maxLength": 15,
+      "label": "Passport or travel document number"
+    },
+    {
+      "name": "passport_country",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 380, "width": 300, "height": 25 },
+      "maxLength": 100,
+      "label": "Country of passport or travel document"
+    },
+    {
+      "name": "passport_expiry",
+      "type": "date",
+      "required": true,
+      "position": { "x": 150, "y": 410, "width": 200, "height": 25 },
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "format": "YYYY-MM-DD",
+      "label": "Expiry date of passport or travel document"
+    },
+    {
+      "name": "uci_number",
+      "type": "text",
+      "required": false,
+      "position": { "x": 150, "y": 440, "width": 200, "height": 25 },
+      "pattern": "^\\d{8,10}$",
+      "maxLength": 10,
+      "label": "Unique Client Identifier (UCI)"
+    },
+    {
+      "name": "current_address",
+      "type": "textarea",
+      "required": true,
+      "position": { "x": 150, "y": 470, "width": 400, "height": 80 },
+      "maxLength": 500,
+      "label": "Current address in Canada"
+    },
+    {
+      "name": "mailing_address",
+      "type": "textarea",
+      "required": false,
+      "position": { "x": 150, "y": 560, "width": 400, "height": 80 },
+      "maxLength": 500,
+      "label": "Mailing address (if different)"
+    },
+    {
+      "name": "phone_number",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 650, "width": 250, "height": 25 },
+      "pattern": "^\\+?1?[\\s.-]?\\(?\\d{3}\\)?[\\s.-]?\\d{3}[\\s.-]?\\d{4}$",
+      "label": "Telephone number"
+    },
+    {
+      "name": "email",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 680, "width": 300, "height": 25 },
+      "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+      "maxLength": 100,
+      "label": "Email address"
+    },
+    {
+      "name": "current_immigration_status",
+      "type": "select",
+      "required": true,
+      "position": { "x": 150, "y": 710, "width": 300, "height": 25 },
+      "options": [
+        "Worker",
+        "Student", 
+        "Visitor",
+        "Protected person",
+        "Other"
+      ],
+      "label": "Current immigration status in Canada"
+    },
+    {
+      "name": "work_permit_number",
+      "type": "text",
+      "required": false,
+      "position": { "x": 150, "y": 740, "width": 200, "height": 25 },
+      "maxLength": 20,
+      "label": "Work permit number (if applicable)"
+    },
+    {
+      "name": "work_permit_expiry",
+      "type": "date",
+      "required": false,
+      "position": { "x": 400, "y": 740, "width": 150, "height": 25 },
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "format": "YYYY-MM-DD",
+      "label": "Work permit expiry date"
+    },
+    {
+      "name": "employer_name",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 770, "width": 400, "height": 25 },
+      "maxLength": 200,
+      "label": "Name of employer"
+    },
+    {
+      "name": "job_title",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 800, "width": 400, "height": 25 },
+      "maxLength": 100,
+      "label": "Job title/position"
+    },
+    {
+      "name": "noc_code",
+      "type": "text",
+      "required": true,
+      "position": { "x": 150, "y": 830, "width": 100, "height": 25 },
+      "pattern": "^\\d{5}$",
+      "maxLength": 5,
+      "label": "NOC code"
+    },
+    {
+      "name": "application_type",
+      "type": "select",
+      "required": true,
+      "position": { "x": 150, "y": 860, "width": 300, "height": 25 },
+      "options": [
+        "Extend my stay as a worker",
+        "Change conditions of my stay",
+        "Remain in Canada as a worker"
+      ],
+      "label": "Type of application"
+    }
+  ],
+  "validationRules": [
+    {
+      "field": "family_name",
+      "rule": "required",
+      "message": "Family name is required",
+      "severity": "error"
+    },
+    {
+      "field": "given_name", 
+      "rule": "required",
+      "message": "Given name is required",
+      "severity": "error"
+    },
+    {
+      "field": "date_of_birth",
+      "rule": "required_and_format",
+      "message": "Valid date of birth is required (YYYY-MM-DD)",
+      "severity": "error"
+    },
+    {
+      "field": "passport_number",
+      "rule": "required_and_pattern",
+      "message": "Valid passport number is required",
+      "severity": "error"
+    },
+    {
+      "field": "email",
+      "rule": "required_and_email",
+      "message": "Valid email address is required",
+      "severity": "error"
+    },
+    {
+      "field": "phone_number",
+      "rule": "required_and_phone",
+      "message": "Valid Canadian phone number is required",
+      "severity": "error"
+    }
+  ],
+  "signatures": [
+    {
+      "name": "applicant_signature",
+      "type": "applicant",
+      "position": { "x": 100, "y": 950, "width": 200, "height": 60 },
+      "required": true,
+      "label": "Signature of applicant"
+    },
+    {
+      "name": "applicant_date",
+      "type": "applicant",
+      "position": { "x": 350, "y": 950, "width": 100, "height": 60 },
+      "required": true,
+      "label": "Date"
+    },
+    {
+      "name": "representative_signature",
+      "type": "representative", 
+      "position": { "x": 100, "y": 1020, "width": 200, "height": 60 },
+      "required": false,
+      "label": "Signature of representative (if applicable)"
+    },
+    {
+      "name": "representative_date",
+      "type": "representative",
+      "position": { "x": 350, "y": 1020, "width": 100, "height": 60 },
+      "required": false,
+      "label": "Date"
+    }
+  ],
+  "sections": [
+    {
+      "title": "Personal Information",
+      "fields": [
+        "family_name",
+        "given_name", 
+        "date_of_birth",
+        "country_of_birth",
+        "sex"
+      ]
+    },
+    {
+      "title": "Travel Document Information",
+      "fields": [
+        "passport_number",
+        "passport_country",
+        "passport_expiry",
+        "uci_number"
+      ]
+    },
+    {
+      "title": "Contact Information",
+      "fields": [
+        "current_address",
+        "mailing_address",
+        "phone_number",
+        "email"
+      ]
+    },
+    {
+      "title": "Current Status and Employment",
+      "fields": [
+        "current_immigration_status",
+        "work_permit_number",
+        "work_permit_expiry",
+        "employer_name",
+        "job_title",
+        "noc_code"
+      ]
+    },
+    {
+      "title": "Application Details",
+      "fields": [
+        "application_type"
+      ]
+    }
+  ],
+  "officialInstructions": {
+    "completionTime": "Allow 2-3 hours to complete this form",
+    "requiredDocuments": [
+      "Copy of passport or travel document",
+      "Current work permit",
+      "Employment letter",
+      "Proof of funds"
+    ],
+    "fees": {
+      "amount": 355,
+      "currency": "CAD",
+      "paymentMethods": ["Online", "Money order", "Certified cheque"]
+    }
+  }
+}

@@ -1,0 +1,915 @@
+import { Server, Socket } from 'socket.io';
+import { Server as HttpServer } from 'http';
+import * as jwt from 'jsonwebtoken';\nimport { Repository } from 'typeorm';
+import { User } from '../models/User';
+import { Case } from '../models/Case';
+import { AppDataSource } from '../config/database';
+import { logger } from '../config/logging';
+import ReviewTaskNotificationService from './reviewTaskNotification.websocket';
+import CollaborationService from '../services/collaborationService';
+import { 
+  FieldLock, 
+  SocketEvents
+} from '../types/socket';
+
+interface AuthenticatedSocket extends Socket {
+  userId?: string;
+  user?: User;
+  _lastEventTime?: number;
+  _eventCount?: number;
+}
+
+interface ReviewSession {
+  caseId: string;
+  participants: {
+    primary?: {
+      userId: string;
+      socketId: string;
+      role: 'processor';
+    };
+    reviewer?: {
+      userId: string;
+      socketId: string;
+      role: 'reviewer';
+    };
+  };
+  lockedFields: Map<string, FieldLock>;
+  lastActivity: Date;
+  status: 'active' | 'paused' | 'completed';
+}
+
+export class SocketServer {
+  private io: Server;
+  private activeSessions: Map<string, ReviewSession> = new Map();
+  private userSocketMap: Map<string, string> = new Map();
+  private socketHeartbeats: Map<string, NodeJS.Timeout> = new Map();
+  private reviewTaskNotificationService: ReviewTaskNotificationService;
+  private collaborationService: CollaborationService;
+
+  constructor(httpServer: HttpServer) {
+    this.io = new Server(httpServer, {
+      cors: {
+        origin: process.env.FRONTEND_URL || "http://localhost:3000",
+        methods: ["GET", "POST"],
+        credentials: true
+      },
+      pingTimeout: 60000,
+      pingInterval: 25000,
+      transports: ['websocket', 'polling']
+    });
+
+    // Initialize services
+    this.reviewTaskNotificationService = new ReviewTaskNotificationService(this.io);
+    this.collaborationService = new CollaborationService();
+    
+    // Set socket server reference for collaboration service
+    this.collaborationService.setSocketServer(this);
+
+    this.setupMiddleware();
+    this.setupEventHandlers();
+    this.setupHeartbeatCleanup();
+  }
+
+  private setupMiddleware(): void {
+    // Authentication middleware
+    this.io.use(async (socket: AuthenticatedSocket, next) => {
+      try {
+        // Extract token from auth or headers
+        const token = socket.handshake.auth.token || 
+                     socket.handshake.headers.authorization?.replace('Bearer ', '') ||
+                     socket.handshake.query.token;
+        
+        if (!token) {
+          logger.warn(`Socket connection attempt without token from ${socket.handshake.address}`);
+          return next(new Error('Authentication error: No token provided'));
+        }
+
+        // Rate limiting check for authentication attempts
+        const clientIp = socket.handshake.address;
+        // This would typically use Redis for rate limiting
+        
+        // Verify JWT token
+        if (!process.env.JWT_SECRET) {
+          logger.error('JWT_SECRET not configured');
+          return next(new Error('Authentication error: Server configuration error'));
+        }
+
+        const decoded = jwt.verify(token, process.env.JWT_SECRET) as any;
+        
+        // Validate token structure
+        if (!decoded.userId || !decoded.email) {
+          logger.warn(`Invalid token structure for socket connection from ${clientIp}`);
+          return next(new Error('Authentication error: Invalid token format'));
+        }
+
+        const userRepository = AppDataSource.getRepository(User) as Repository<User>;
+        const user = await userRepository.findOne({ 
+          where: { id: decoded.userId },
+          select: ['id', 'email', 'role', 'status']
+        });
+
+        if (!user) {
+          logger.warn(`Socket authentication failed: User ${decoded.userId} not found`);
+          return next(new Error('Authentication error: User not found'));
+        }
+
+        if (user.status !== 'active') {
+          logger.warn(`Socket authentication failed: User ${user.email} is ${user.status}`);
+          return next(new Error('Authentication error: User account is inactive'));
+        }
+
+        // Check if user has permission to use WebSocket
+        const allowedRoles = ['admin', 'manager', 'document_processor', 'consultant'];
+        if (!allowedRoles.includes(user.role)) {
+          logger.warn(`Socket authentication failed: User ${user.email} has insufficient role: ${user.role}`);
+          return next(new Error('Authentication error: Insufficient permissions'));
+        }
+
+        socket.userId = user.id;
+        socket.user = user;
+        
+        logger.info(`Socket authenticated for user ${user.email} (${user.id}) from ${clientIp}`);
+        next();
+      } catch (error) {
+        if (error instanceof jwt.JsonWebTokenError) {
+          logger.warn(`Socket authentication failed: Invalid JWT from ${socket.handshake.address} - ${error.message}`);
+          return next(new Error('Authentication error: Invalid token'));
+        } else if (error instanceof jwt.TokenExpiredError) {
+          logger.warn(`Socket authentication failed: Expired JWT from ${socket.handshake.address}`);
+          return next(new Error('Authentication error: Token expired'));
+        } else {
+          logger.error('Socket authentication error:', error);
+          return next(new Error('Authentication error: Server error'));
+        }
+      }
+    });
+  }
+
+  private setupEventHandlers(): void {
+    this.io.on('connection', (socket: AuthenticatedSocket) => {
+      logger.info(`User ${socket.user?.email} connected with socket ${socket.id}`);
+      
+      // Track user socket connection
+      if (socket.userId) {
+        this.userSocketMap.set(socket.userId, socket.id);
+      }
+
+      // Setup heartbeat
+      this.setupHeartbeat(socket);
+
+      // Join review session
+      socket.on('join-review', async (data: { caseId: string; role: 'processor' | 'reviewer' }) => {
+        await this.handleJoinReview(socket, data);
+      });
+
+      // Leave review session
+      socket.on('leave-review', (data: { caseId: string }) => {
+        this.handleLeaveReview(socket, data);
+      });
+
+      // Field lock/unlock
+      socket.on('field-lock', (data: { caseId: string; fieldName: string }) => {
+        this.handleFieldLock(socket, data);
+      });
+
+      socket.on('field-unlock', (data: { caseId: string; fieldName: string }) => {
+        this.handleFieldUnlock(socket, data);
+      });
+
+      // Field updates
+      socket.on('field-update', (data: { 
+        caseId: string; 
+        fieldName: string; 
+        value: any; 
+        timestamp: Date 
+      }) => {
+        this.handleFieldUpdate(socket, data);
+      });
+
+      // Sync request/response
+      socket.on('sync-request', (data: { caseId: string }) => {
+        this.handleSyncRequest(socket, data);
+      });
+
+      // Heartbeat
+      socket.on('heartbeat', () => {
+        this.handleHeartbeat(socket);
+      });
+
+      // Disconnection
+      socket.on('disconnect', (reason) => {
+        this.handleDisconnection(socket, reason);
+      });
+
+      // Error handling
+      socket.on('error', (error) => {
+        logger.error(`Socket error for user ${socket.user?.email} (${socket.id}):`, {
+          error: error.message || error,
+          stack: error.stack,
+          userId: socket.userId,
+          userEmail: socket.user?.email,
+          socketId: socket.id,
+          timestamp: new Date()
+        });
+        
+        // Emit error to client for debugging (only in development)
+        if (process.env.NODE_ENV === 'development') {
+          socket.emit(SocketEvents.ERROR, {
+            code: 'SOCKET_ERROR',
+            message: error.message || 'Unknown socket error',
+            timestamp: new Date()
+          });
+        }
+      });
+
+      // Handle malformed data
+      socket.onAny((eventName, ...args) => {
+        try {
+          // Validate event name is a string
+          if (typeof eventName !== 'string') {
+            logger.warn(`Invalid event type from user ${socket.user?.email}: ${typeof eventName}`);
+            socket.emit(SocketEvents.ERROR, {
+              code: 'INVALID_EVENT',
+              message: 'Event name must be a string',
+              timestamp: new Date()
+            });
+            return;
+          }
+
+          // Log all events for audit (only in development)
+          if (process.env.NODE_ENV === 'development') {
+            logger.debug(`Socket event: ${eventName}`, {
+              userId: socket.userId,
+              userEmail: socket.user?.email,
+              args: args.length > 0 ? args : undefined
+            });
+          }
+
+          // Rate limiting per socket (simple implementation)
+          const now = Date.now();
+          if (!socket._lastEventTime) {
+            socket._lastEventTime = now;
+            socket._eventCount = 1;
+          } else {
+            const timeDiff = now - socket._lastEventTime;
+            if (timeDiff < 1000) { // Less than 1 second
+              socket._eventCount = (socket._eventCount || 0) + 1;
+              if (socket._eventCount > 10) { // Max 10 events per second
+                logger.warn(`Rate limit exceeded for user ${socket.user?.email}`);
+                socket.emit(SocketEvents.ERROR, {
+                  code: 'RATE_LIMIT_EXCEEDED',
+                  message: 'Too many events, please slow down',
+                  timestamp: new Date()
+                });
+                return;
+              }
+            } else {
+              socket._eventCount = 1;
+              socket._lastEventTime = now;
+            }
+          }
+        } catch (error) {
+          logger.error(`Error in event validation for user ${socket.user?.email}:`, error);
+        }
+      });
+    });
+  }
+
+  private async handleJoinReview(socket: AuthenticatedSocket, data: { caseId: string; role: 'processor' | 'reviewer' }): Promise<void> {
+    try {
+      const { caseId, role } = data;
+      
+      // Verify case access
+      const caseRepository = AppDataSource.getRepository(Case) as Repository<Case>;
+      const caseEntity = await caseRepository.findOne({ 
+        where: { id: caseId }
+      });
+
+      if (!caseEntity) {
+        socket.emit('error', { message: 'Case not found' });
+        return;
+      }
+
+      // Verify user has permission for this case and role
+      const hasPermission = this.verifyReviewPermission(socket.user!, caseEntity, role);
+      if (!hasPermission) {
+        socket.emit('error', { message: 'Access denied for this review session' });
+        return;
+      }
+
+      // Get or create review session
+      let session = this.activeSessions.get(caseId);
+      if (!session) {
+        session = {
+          caseId,
+          participants: {},
+          lockedFields: new Map(),
+          lastActivity: new Date(),
+          status: 'active'
+        };
+        this.activeSessions.set(caseId, session);
+      }
+
+      // Add participant to session
+      if (role === 'processor') {
+        session.participants.primary = {
+          userId: socket.userId!,
+          socketId: socket.id,
+          role: 'processor'
+        };
+      } else {
+        session.participants.reviewer = {
+          userId: socket.userId!,
+          socketId: socket.id,
+          role: 'reviewer'
+        };
+      }
+
+      session.lastActivity = new Date();
+
+      // Join socket room
+      socket.join(`review-${caseId}`);
+
+      // Notify other participants
+      socket.to(`review-${caseId}`).emit('participant-joined', {
+        userId: socket.userId,
+        role,
+        userInfo: {
+          email: socket.user?.email,
+          role: socket.user?.role
+        }
+      });
+
+      // Send current session state to joining user
+      socket.emit('review-session-joined', {
+        caseId,
+        role,
+        participants: Object.keys(session.participants).length,
+        lockedFields: Array.from(session.lockedFields.entries()).map(([fieldName, lockInfo]) => ({
+          fieldName,
+          lockedBy: lockInfo.userId,
+          timestamp: lockInfo.timestamp
+        }))
+      });
+
+      logger.info(`User ${socket.user?.email} joined review session for case ${caseId} as ${role}`);
+      
+    } catch (error) {
+      logger.error('Error handling join review:', error);
+      socket.emit('error', { message: 'Failed to join review session' });
+    }
+  }
+
+  private handleLeaveReview(socket: AuthenticatedSocket, data: { caseId: string }): void {
+    try {
+      const { caseId } = data;
+      const session = this.activeSessions.get(caseId);
+      
+      if (!session) return;
+
+      // Remove participant from session
+      if (session.participants.primary?.userId === socket.userId) {
+        delete session.participants.primary;
+      }
+      if (session.participants.reviewer?.userId === socket.userId) {
+        delete session.participants.reviewer;
+      }
+
+      // Unlock all fields locked by this user
+      for (const [fieldName, lockInfo] of session.lockedFields.entries()) {
+        if (lockInfo.userId === socket.userId) {
+          session.lockedFields.delete(fieldName);
+          socket.to(`review-${caseId}`).emit('field-unlocked', {
+            fieldName,
+            unlockedBy: socket.userId
+          });
+        }
+      }
+
+      // Leave socket room
+      socket.leave(`review-${caseId}`);
+
+      // Notify other participants
+      socket.to(`review-${caseId}`).emit('participant-left', {
+        userId: socket.userId,
+        userInfo: {
+          email: socket.user?.email
+        }
+      });
+
+      // Clean up empty sessions
+      if (Object.keys(session.participants).length === 0) {
+        this.activeSessions.delete(caseId);
+      }
+
+      logger.info(`User ${socket.user?.email} left review session for case ${caseId}`);
+      
+    } catch (error) {
+      logger.error('Error handling leave review:', error);
+    }
+  }
+
+  private async handleFieldLock(socket: AuthenticatedSocket, data: { 
+    caseId: string; 
+    fieldName: string; 
+    lockType?: 'edit' | 'review' 
+  }): Promise<void> {
+    try {
+      const { caseId, fieldName, lockType = 'edit' } = data;
+      const session = this.activeSessions.get(caseId);
+      
+      if (!session) {
+        socket.emit(SocketEvents.ERROR, { 
+          message: 'Review session not found',
+          code: 'SESSION_NOT_FOUND'
+        });
+        return;
+      }
+
+      // Validate field lock using collaboration service
+      const validation = await this.collaborationService.validateFieldLock(
+        caseId, 
+        socket.userId!, 
+        fieldName, 
+        lockType
+      );
+
+      if (!validation.success) {
+        socket.emit(SocketEvents.FIELD_LOCK_DENIED, {
+          fieldName,
+          reason: validation.reason === 'User does not have permission to access this case' ? 'permission_denied' : 'already_locked',
+          lockedBy: validation.existingLock?.userId,
+          timestamp: validation.existingLock?.timestamp,
+          lockType: validation.existingLock?.lockType
+        });
+        return;
+      }
+
+      // Create field lock with expiration
+      const fieldLock = this.collaborationService.createFieldLock(
+        socket.userId!,
+        fieldName,
+        lockType
+      );
+
+      // Lock the field in session
+      session.lockedFields.set(fieldName, fieldLock);
+      session.lastActivity = new Date();
+
+      // Record operation in collaboration service
+      this.collaborationService.recordOperation(caseId, socket.userId!, 'field_lock', {
+        fieldName,
+        metadata: { lockType }
+      });
+
+      // Notify all participants
+      this.io.to(`review-${caseId}`).emit(SocketEvents.FIELD_LOCKED, {
+        fieldName,
+        lockedBy: socket.userId,
+        timestamp: fieldLock.timestamp,
+        lockType: fieldLock.lockType,
+        expiresAt: fieldLock.expiresAt
+      });
+
+      logger.debug(`Field ${fieldName} locked by user ${socket.user?.email} in case ${caseId} with type ${lockType}`);
+      
+    } catch (error) {
+      logger.error('Error handling field lock:', error);
+      socket.emit(SocketEvents.ERROR, { 
+        message: 'Failed to lock field',
+        code: 'LOCK_ERROR'
+      });
+    }
+  }
+
+  private handleFieldUnlock(socket: AuthenticatedSocket, data: { caseId: string; fieldName: string }): void {
+    try {
+      const { caseId, fieldName } = data;
+      const session = this.activeSessions.get(caseId);
+      
+      if (!session) {
+        socket.emit(SocketEvents.ERROR, { 
+          message: 'Review session not found',
+          code: 'SESSION_NOT_FOUND'
+        });
+        return;
+      }
+
+      const lockInfo = session.lockedFields.get(fieldName);
+      
+      // Only the user who locked the field can unlock it (or admin/manager)
+      const canUnlock = lockInfo && (
+        lockInfo.userId === socket.userId || 
+        ['admin', 'manager'].includes(socket.user?.role || '')
+      );
+
+      if (!canUnlock) {
+        socket.emit(SocketEvents.ERROR, {
+          message: 'You do not have permission to unlock this field',
+          code: 'UNLOCK_DENIED'
+        });
+        return;
+      }
+
+      // Remove field lock
+      session.lockedFields.delete(fieldName);
+      session.lastActivity = new Date();
+
+      // Record operation in collaboration service
+      this.collaborationService.recordOperation(caseId, socket.userId!, 'field_unlock', {
+        fieldName,
+        metadata: { 
+          lockType: lockInfo.lockType,
+          unlockedBy: socket.userId === lockInfo.userId ? 'owner' : 'admin'
+        }
+      });
+
+      // Notify all participants
+      this.io.to(`review-${caseId}`).emit(SocketEvents.FIELD_UNLOCKED, {
+        fieldName,
+        unlockedBy: socket.userId,
+        unlockedAt: new Date(),
+        reason: socket.userId === lockInfo.userId ? 'manual' : 'admin_override'
+      });
+
+      logger.debug(`Field ${fieldName} unlocked by user ${socket.user?.email} in case ${caseId}`);
+      
+    } catch (error) {
+      logger.error('Error handling field unlock:', error);
+      socket.emit(SocketEvents.ERROR, { 
+        message: 'Failed to unlock field',
+        code: 'UNLOCK_ERROR'
+      });
+    }
+  }
+
+  private async handleFieldUpdate(socket: AuthenticatedSocket, data: {
+    caseId: string;
+    fieldName: string;
+    value: any;
+    timestamp: Date;
+    version?: number;
+    metadata?: {
+      previousValue?: any;
+      updateType: 'edit' | 'correction' | 'annotation';
+    };
+  }): Promise<void> {
+    try {
+      const { caseId, fieldName, value, timestamp, version, metadata } = data;
+      const session = this.activeSessions.get(caseId);
+      
+      if (!session) {
+        socket.emit(SocketEvents.ERROR, { 
+          message: 'Review session not found',
+          code: 'SESSION_NOT_FOUND'
+        });
+        return;
+      }
+
+      // Verify the user has the field locked
+      const lockInfo = session.lockedFields.get(fieldName);
+      if (!lockInfo || lockInfo.userId !== socket.userId) {
+        socket.emit(SocketEvents.FIELD_UPDATE_DENIED, {
+          fieldName,
+          reason: 'field_not_locked',
+          details: 'You must lock the field before updating it'
+        });
+        return;
+      }
+
+      // Check if lock has expired
+      if (new Date() > lockInfo.expiresAt) {
+        // Remove expired lock
+        session.lockedFields.delete(fieldName);
+        socket.emit(SocketEvents.FIELD_UPDATE_DENIED, {
+          fieldName,
+          reason: 'field_not_locked',
+          details: 'Field lock has expired'
+        });
+        
+        // Notify all participants that lock expired
+        this.io.to(`review-${caseId}`).emit(SocketEvents.FIELD_UNLOCKED, {
+          fieldName,
+          unlockedBy: socket.userId,
+          unlockedAt: new Date(),
+          reason: 'timeout'
+        });
+        
+        return;
+      }
+
+      // Detect conflicts using collaboration service
+      const conflict = await this.collaborationService.detectConflicts(
+        caseId,
+        fieldName,
+        value,
+        socket.userId!,
+        version
+      );
+
+      if (conflict) {
+        // Notify all participants about the conflict
+        this.io.to(`review-${caseId}`).emit(SocketEvents.CONFLICT_DETECTED, {
+          caseId,
+          fieldName,
+          conflictType: conflict.conflictType,
+          participants: conflict.participants,
+          conflictData: {
+            serverValue: conflict.serverValue,
+            clientValue: value,
+            timestamp: new Date()
+          },
+          resolution: 'requires_manual_resolution'
+        });
+
+        socket.emit(SocketEvents.FIELD_UPDATE_DENIED, {
+          fieldName,
+          reason: 'concurrent_modification',
+          details: `Conflict detected: ${conflict.conflictType}`
+        });
+
+        logger.warn(`Field update conflict detected for ${fieldName} in case ${caseId}`);
+        return;
+      }
+
+      session.lastActivity = new Date();
+
+      // Record the update operation
+      this.collaborationService.recordOperation(caseId, socket.userId!, 'field_update', {
+        fieldName,
+        oldValue: metadata?.previousValue,
+        newValue: value,
+        metadata: {
+          updateType: metadata?.updateType || 'edit',
+          version,
+          timestamp
+        }
+      });
+
+      // Broadcast update to other participants
+      socket.to(`review-${caseId}`).emit(SocketEvents.FIELD_UPDATED, {
+        fieldName,
+        value,
+        updatedBy: socket.userId,
+        timestamp,
+        metadata: {
+          previousValue: metadata?.previousValue,
+          updateType: metadata?.updateType || 'edit'
+        }
+      });
+
+      // Send confirmation to the updating user
+      socket.emit('field-update-confirmed', {
+        fieldName,
+        value,
+        timestamp,
+        version: version ? version + 1 : 1
+      });
+
+      logger.debug(`Field ${fieldName} updated by user ${socket.user?.email} in case ${caseId}`);
+      
+    } catch (error) {
+      logger.error('Error handling field update:', error);
+      socket.emit(SocketEvents.ERROR, { 
+        message: 'Failed to update field',
+        code: 'UPDATE_ERROR'
+      });
+    }
+  }
+
+  private async handleSyncRequest(socket: AuthenticatedSocket, data: { 
+    caseId: string; 
+    requestedData?: ('participants' | 'lockedFields' | 'sessionState' | 'fieldData')[];
+    fields?: string[];
+  }): Promise<void> {
+    try {
+      const { caseId, requestedData = ['participants', 'lockedFields', 'sessionState'], fields } = data;
+      const session = this.activeSessions.get(caseId);
+      
+      if (!session) {
+        socket.emit(SocketEvents.SYNC_RESPONSE, { 
+          caseId, 
+          error: 'Session not found' 
+        });
+        return;
+      }
+
+      const responseData: any = { caseId };
+
+      // Include participants if requested
+      if (requestedData.includes('participants')) {
+        responseData.participants = [
+          ...(session.participants.primary ? [{
+            userId: session.participants.primary.userId,
+            role: session.participants.primary.role,
+            socketId: session.participants.primary.socketId,
+            joinedAt: new Date(), // This would be tracked in a full implementation
+            lastActivity: session.lastActivity
+          }] : []),
+          ...(session.participants.reviewer ? [{
+            userId: session.participants.reviewer.userId,
+            role: session.participants.reviewer.role,
+            socketId: session.participants.reviewer.socketId,
+            joinedAt: new Date(), // This would be tracked in a full implementation
+            lastActivity: session.lastActivity
+          }] : [])
+        ];
+      }
+
+      // Include locked fields if requested
+      if (requestedData.includes('lockedFields')) {
+        responseData.lockedFields = Array.from(session.lockedFields.entries()).map(([fieldName, lockInfo]) => ({
+          fieldName,
+          lockedBy: lockInfo.userId,
+          timestamp: lockInfo.timestamp,
+          lockType: lockInfo.lockType,
+          expiresAt: lockInfo.expiresAt
+        }));
+      }
+
+      // Include session state if requested
+      if (requestedData.includes('sessionState')) {
+        const sessionDuration = new Date().getTime() - session.lastActivity.getTime();
+        responseData.sessionState = {
+          status: session.status,
+          lastActivity: session.lastActivity,
+          sessionDuration
+        };
+      }
+
+      // Include field data if requested
+      if (requestedData.includes('fieldData')) {
+        const syncResult = await this.collaborationService.synchronizeData(caseId, fields);
+        if (syncResult.success) {
+          responseData.fieldData = syncResult.data;
+          responseData.conflicts = syncResult.conflicts;
+        } else {
+          responseData.fieldDataError = syncResult.error;
+        }
+      }
+
+      // Send current session state
+      socket.emit(SocketEvents.SYNC_RESPONSE, responseData);
+
+      logger.debug(`Sync response sent to user ${socket.user?.email} for case ${caseId}`);
+      
+    } catch (error) {
+      logger.error('Error handling sync request:', error);
+      socket.emit(SocketEvents.SYNC_RESPONSE, {
+        caseId: data.caseId,
+        error: 'Internal server error during sync'
+      });
+    }
+  }
+
+  private setupHeartbeat(socket: AuthenticatedSocket): void {
+    const heartbeatInterval = setInterval(() => {
+      socket.emit('ping');
+    }, 30000); // 30 seconds
+
+    const heartbeatTimeout = setTimeout(() => {
+      logger.warn(`Heartbeat timeout for user ${socket.user?.email}, disconnecting socket`);
+      socket.disconnect(true);
+    }, 90000); // 90 seconds timeout
+
+    this.socketHeartbeats.set(socket.id, heartbeatInterval);
+
+    socket.on('pong', () => {
+      // Reset timeout on pong
+      clearTimeout(heartbeatTimeout);
+      setTimeout(() => {
+        logger.warn(`Heartbeat timeout for user ${socket.user?.email}, disconnecting socket`);
+        socket.disconnect(true);
+      }, 90000);
+    });
+  }
+
+  private handleHeartbeat(socket: AuthenticatedSocket): void {
+    // Update last seen time for user
+    socket.emit('heartbeat-ack', { timestamp: new Date() });
+  }
+
+  private handleDisconnection(socket: AuthenticatedSocket, reason: string): void {
+    try {
+      logger.info(`User ${socket.user?.email} disconnected: ${reason}`);
+
+      // Clean up heartbeat interval
+      const heartbeatInterval = this.socketHeartbeats.get(socket.id);
+      if (heartbeatInterval) {
+        clearInterval(heartbeatInterval);
+        this.socketHeartbeats.delete(socket.id);
+      }
+
+      // Remove from user socket map
+      if (socket.userId) {
+        this.userSocketMap.delete(socket.userId);
+      }
+
+      // Clean up review sessions
+      for (const [caseId, session] of this.activeSessions.entries()) {
+        let participantRemoved = false;
+
+        if (session.participants.primary?.userId === socket.userId) {
+          delete session.participants.primary;
+          participantRemoved = true;
+        }
+        if (session.participants.reviewer?.userId === socket.userId) {
+          delete session.participants.reviewer;
+          participantRemoved = true;
+        }
+
+        if (participantRemoved) {
+          // Unlock all fields locked by this user
+          for (const [fieldName, lockInfo] of session.lockedFields.entries()) {
+            if (lockInfo.userId === socket.userId) {
+              session.lockedFields.delete(fieldName);
+              this.io.to(`review-${caseId}`).emit('field-unlocked', {
+                fieldName,
+                unlockedBy: socket.userId,
+                reason: 'user_disconnected'
+              });
+            }
+          }
+
+          // Notify other participants
+          socket.to(`review-${caseId}`).emit('participant-disconnected', {
+            userId: socket.userId,
+            userInfo: {
+              email: socket.user?.email
+            },
+            reason
+          });
+
+          // Clean up empty sessions
+          if (Object.keys(session.participants).length === 0) {
+            this.activeSessions.delete(caseId);
+            logger.info(`Review session for case ${caseId} cleaned up`);
+          }
+        }
+      }
+      
+    } catch (error) {
+      logger.error('Error handling disconnection:', error);
+    }
+  }
+
+  private verifyReviewPermission(user: User, caseEntity: Case, role: 'processor' | 'reviewer'): boolean {
+    // Check if user has appropriate role and case access
+    if (role === 'processor') {
+      return caseEntity.assigned_processor === user.id || 
+             ['document_processor', 'manager', 'admin'].includes(user.role);
+    } else if (role === 'reviewer') {
+      return caseEntity.reviewer_processor === user.id ||
+             ['document_processor', 'manager', 'admin'].includes(user.role);
+    }
+    return false;
+  }
+
+  private setupHeartbeatCleanup(): void {
+    // Clean up inactive sessions every 5 minutes
+    setInterval(() => {
+      const now = new Date();
+      for (const [caseId, session] of this.activeSessions.entries()) {
+        const inactiveTime = now.getTime() - session.lastActivity.getTime();
+        
+        // Clean up sessions inactive for more than 30 minutes
+        if (inactiveTime > 30 * 60 * 1000) {
+          logger.info(`Cleaning up inactive review session for case ${caseId}`);
+          this.activeSessions.delete(caseId);
+        }
+      }
+    }, 5 * 60 * 1000);
+  }
+
+  // Public methods for external use
+  public getActiveSessionsCount(): number {
+    return this.activeSessions.size;
+  }
+
+  public getSessionInfo(caseId: string): ReviewSession | undefined {
+    return this.activeSessions.get(caseId);
+  }
+
+  public getAllActiveSessions(): Map<string, ReviewSession> {
+    return this.activeSessions;
+  }
+
+  public notifyUser(userId: string, event: string, data: any): void {
+    const socketId = this.userSocketMap.get(userId);
+    if (socketId) {
+      this.io.to(socketId).emit(event, data);
+    }
+  }
+
+  public broadcastToCase(caseId: string, event: string, data: any): void {
+    this.io.to(`review-${caseId}`).emit(event, data);
+  }
+
+  public getNotificationService(): ReviewTaskNotificationService {
+    return this.reviewTaskNotificationService;
+  }
+
+  public getIO(): Server {
+    return this.io;
+  }
+}

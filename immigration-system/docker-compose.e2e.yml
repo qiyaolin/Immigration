@@ -1,0 +1,153 @@
+version: '3.8'
+
+# 统一的E2E测试环境Docker配置
+# 解决多个docker-compose.test.yml配置不一致问题
+
+services:
+  # PostgreSQL测试数据库
+  postgres-test:
+    image: postgres:15-alpine
+    container_name: immigration-postgres-e2e
+    environment:
+      POSTGRES_DB: immigration_test
+      POSTGRES_USER: test_user
+      POSTGRES_PASSWORD: test_password
+      POSTGRES_HOST_AUTH_METHOD: md5
+    ports:
+      - "5433:5432"  # 统一使用5433端口避免冲突
+    volumes:
+      - postgres_e2e_data:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - ./database/seeds/001_initial_users.sql:/docker-entrypoint-initdb.d/02-initial-users.sql
+      - ./database/seeds/002_test_data.sql:/docker-entrypoint-initdb.d/03-test-data.sql
+    networks:
+      - immigration-e2e
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test_user -d immigration_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    command: >
+      postgres
+      -c max_connections=100
+      -c shared_buffers=256MB
+      -c effective_cache_size=1GB
+      -c maintenance_work_mem=64MB
+      -c checkpoint_completion_target=0.9
+      -c wal_buffers=16MB
+      -c default_statistics_target=100
+      -c random_page_cost=1.1
+      -c effective_io_concurrency=200
+
+  # Redis缓存
+  redis-test:
+    image: redis:7-alpine
+    container_name: immigration-redis-e2e
+    ports:
+      - "6380:6379"  # 统一使用6380端口避免冲突
+    networks:
+      - immigration-e2e
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    volumes:
+      - redis_e2e_data:/data
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+
+  # MinIO对象存储
+  minio-test:
+    image: minio/minio:RELEASE.2024-08-03T04-33-23Z
+    container_name: immigration-minio-e2e
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: test_admin
+      MINIO_ROOT_PASSWORD: test_password123
+      MINIO_REGION_NAME: us-east-1
+      MINIO_DEFAULT_BUCKETS: immigration-documents:public
+    ports:
+      - "9002:9000"  # MinIO API
+      - "9003:9001"  # MinIO Console
+    volumes:
+      - minio_e2e_data:/data
+    networks:
+      - immigration-e2e
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  # 测试数据库初始化服务 (一次性)
+  db-init:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: immigration-db-init-e2e
+    environment:
+      NODE_ENV: test
+      DB_HOST: postgres-test
+      DB_PORT: 5432
+      DB_USER: test_user
+      DB_PASSWORD: test_password
+      DB_NAME: immigration_test
+      REDIS_HOST: redis-test
+      REDIS_PORT: 6379
+      MINIO_ENDPOINT: minio-test
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: test_admin
+      MINIO_SECRET_KEY: test_password123
+      WAIT_HOSTS: postgres-test:5432,redis-test:6379,minio-test:9000
+      WAIT_HOSTS_TIMEOUT: 120
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+      minio-test:
+        condition: service_healthy
+    networks:
+      - immigration-e2e
+    command: >
+      sh -c "
+        echo '⏳ 等待数据库完全就绪...' &&
+        npm run wait &&
+        echo '🔧 运行数据库迁移...' &&
+        npm run db:migrate &&
+        echo '🌱 初始化种子数据...' &&
+        npm run db:seed &&
+        echo '✅ 数据库初始化完成'
+      "
+    profiles:
+      - init
+
+# 持久化数据卷
+volumes:
+  postgres_e2e_data:
+    driver: local
+  redis_e2e_data:
+    driver: local  
+  minio_e2e_data:
+    driver: local
+
+# 网络配置
+networks:
+  immigration-e2e:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+      driver: default
+
+# 健康检查配置说明
+# postgres: 12次重试，总计约60秒等待
+# redis: 10次重试，总计约30秒等待  
+# minio: 6次重试，总计约60秒等待
